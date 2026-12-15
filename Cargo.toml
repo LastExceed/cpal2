@@ -1,0 +1,23 @@
+[package]
+name = "cpal2"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+audio_thread_priority = "0.38.0"
+azo = { version = "0.6.1", features = ["host"] }
+bytemuck = { version = "1.25.2", features = ["derive"] }
+closure-ffi = "5.2.0"
+enumset = "1.1.15"
+itertools = "0.16.0"
+parking_lot = "0.13.0"
+tap = "1.0.1"
+wasapi = "0.28.0"
+windows-collections = "0.101.0"
+windows-core = "0.101.0"
+windows-future = "0.101.0"
+windows-time = "0.101.0"
+
+[build-dependencies]
+windows-bindgen = "0.104.0"
