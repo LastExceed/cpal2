@@ -7,6 +7,7 @@ use crate::{ChannelCount, FrameCount, SampleRate, sample};
 
 use super::DataLayout;
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ClientSpec {
     pub sample_rate: SampleRateSpec,
     pub chunk_size : Option<ChunkSizeSpec>
@@ -16,11 +17,13 @@ pub struct ClientSpec {
     // ducking      : bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum SampleRateSpec {
     Discrete(Vec<SampleRate>),
     Continuous(RangeInclusive<SampleRate>)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ChunkSizeSpec {
     pub default: FrameCount,
     pub min    : FrameCount,
@@ -28,11 +31,13 @@ pub struct ChunkSizeSpec {
     pub stride : Stride
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Stride {
     Linear(NonZeroU32),
     Exponential
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TopologySpec {
     pub capture: EndpointSpec,
     pub render : EndpointSpec

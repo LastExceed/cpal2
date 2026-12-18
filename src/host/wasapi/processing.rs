@@ -12,6 +12,8 @@ use super::os::bindings::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use self::scratch_buffer::ScratchBuffer;
 use self::stream_state::{StreamState::*, WaitableStreamState};
 
+const F24_PADDED: Scalar = Scalar::Integer { align: 4, bits: 24 };
+
 /// Shared between the `Client` struct and the processing thread
 pub struct Session {
     pub audio_client: SendSync<AudioClient>,
@@ -46,11 +48,11 @@ impl Session {
                 )?,
 
                 Draining if self.audio_client.get_current_padding()? > 0
-                         => continue,
+                         => (),
 
                 Draining => self.stream_state.set(Halted, true)?,
 
-                Halted   => continue,
+                Halted   => (),
 
                 Exit     => break Ok(())
             }
@@ -110,7 +112,7 @@ pub fn capture(
     if buffer_info.flags.silent {
         // all sample formats that WASAPI supports use zero for silence
         data.fill(0);
-    } else if let Scalar::Integer { align: 4, bits: 24 } = sample_format.scalar {
+    } else if sample_format.scalar == F24_PADDED {
         // WASAPI stores I24 in the upper bits
         shift_down(data);
     }
@@ -134,7 +136,7 @@ pub fn render(
     let data = &mut scratch_buf.slice()[..byte_count];
     data_callback(&[], &mut [data], &todo2("cbi"));
 
-    if let Scalar::Integer { align: 4, bits: 24 } = sample_format.scalar {
+    if sample_format.scalar == F24_PADDED {
         // WASAPI stores I24 in the upper bits
         shift_up(data);
     }
@@ -154,7 +156,7 @@ fn shift_up(data: &mut [u8]) {
     }
 }
 
-fn now_hns() -> u64 {
+fn _now_hns() -> u64 {
     let mut count = MaybeUninit::uninit();
     let mut freq = MaybeUninit::uninit();
 

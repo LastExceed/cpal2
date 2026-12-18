@@ -9,7 +9,7 @@ use std::{
     time::Duration,
     fmt::Debug
 };
-use anyhow::anyhow;
+use anyhow::{anyhow, bail};
 use tap::Pipe;
 use wasapi::{Direction as WasapiDirection, SampleType, WaveFormat};
 use super::os::{Event, WindowsResult};
@@ -21,8 +21,8 @@ pub type WasapiRsError = wasapi::WasapiError;
 impl From<WasapiDirection> for CpalDirection {
     fn from(value: WasapiDirection) -> Self {
         match value {
-            WasapiDirection::Capture => CpalDirection::Capture,
-            WasapiDirection::Render  => CpalDirection::Render
+            WasapiDirection::Capture => Self::Capture,
+            WasapiDirection::Render  => Self::Render
         }
     }
 }
@@ -32,14 +32,14 @@ impl TryFrom<CpalDirection> for WasapiDirection {
 
     fn try_from(value: CpalDirection) -> Result<Self, Self::Error> {
         match value {
-            CpalDirection::Capture => Ok(WasapiDirection::Capture),
-            CpalDirection::Render  => Ok(WasapiDirection::Render),
+            CpalDirection::Capture => Ok(Self::Capture),
+            CpalDirection::Render  => Ok(Self::Render),
             CpalDirection::Duplex  => Err(anyhow!("WASAPI is not duplex capable")),
         }
     }
 }
 
-/// Workaround for https://github.com/HEnquist/wasapi-rs/issues/95
+/// Workaround for <https://github.com/HEnquist/wasapi-rs/issues/95>
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SendSync<T>(pub T);
 
@@ -63,21 +63,21 @@ impl<T> DerefMut for SendSync<T> {
 pub fn create_waveformat(endpoint_config: EndpointConfig, sample_rate: SampleRate) -> Result<WaveFormat, CpalError> {
     let sample::Format::Pcm(Pcm { scalar, endian }) = endpoint_config.sample_format
     else {
-        return Err(anyhow!("WASAPI does not support DSD streams"));
+        bail!("WASAPI does not support DSD streams");
     };
     
     if endian != Endian::system_native() {
-        return Err(anyhow!("WASAPI does not support non-native endianness"));
+        bail!("WASAPI does not support non-native endianness");
     }
     
     let (sample_type, align, bits) = match scalar {
         Scalar::Integer { align, bits } => (SampleType::Int, align, bits),
         Scalar::Float(Single)           => (SampleType::Float, size_of::<f32>(), size_of::<f32>() as u32 * u8::BITS),
-        Scalar::Float(precision)        => return Err(anyhow!("WASAPI does not support {precision:?} precision float samples"))
+        Scalar::Float(precision)        => bail!("WASAPI does not support {precision:?} precision float samples")
     };
     
     if endpoint_config.multi_channel.as_ref().is_some_and(|mc_cfg| mc_cfg.data_layout == Planar) {
-        return Err(anyhow!("WASAPI does not support planar streams"));
+        bail!("WASAPI does not support planar streams");
     }
 
     WaveFormat::new(

@@ -16,8 +16,6 @@ use tap::{Conv, Pipe};
 use crate::config::EndpointConfig;
 use crate::*;
 
-use super::FriendlyHandle;
-
 /// workaround until `#![feature(type_alias_impl_trait)]` is stabilized
 macro_rules! context_handle_type {
     () => { Arc<Mutex<Context<data_cb_type!(), error_cb_type!()>>> };

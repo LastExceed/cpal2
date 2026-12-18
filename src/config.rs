@@ -1,3 +1,5 @@
+#![allow(clippy::module_name_repetitions, reason = "todo")]
+
 use std::num::NonZeroU16;
 use std::time::Duration;
 
@@ -6,6 +8,7 @@ use crate::{FrameCount, SampleRate, sample};
 
 pub mod spec;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ClientConfig {
     pub sample_rate : Option<SampleRate>,
     pub chunk_size  : Option<FrameCount>,
@@ -17,15 +20,17 @@ pub struct ClientConfig {
     pub build_timeout: Option<Duration>
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Topology {
     pub capture: Option<EndpointConfig>,
     pub render : Option<EndpointConfig>
 }
 
 impl Topology {
+    #[must_use]
     pub fn channel_counts(&self) -> (usize, usize) {
-        let cap = self.capture.as_ref().map(|ep| ep.channel_count().get() as usize).unwrap_or(0);
-        let ren = self.render .as_ref().map(|ep| ep.channel_count().get() as usize).unwrap_or(0);
+        let cap = self.capture.as_ref().map_or(0, |ep| ep.channel_count().get() as usize);
+        let ren = self.render .as_ref().map_or(0, |ep| ep.channel_count().get() as usize);
         
         (cap, ren)
     }
@@ -38,19 +43,21 @@ pub struct EndpointConfig {
 }
 
 impl EndpointConfig {
-    pub const fn new(channels: usize, sample_format: sample::Format, data_layout: DataLayout) -> Option<EndpointConfig> {
+    #[must_use]
+    pub const fn new(channels: usize, sample_format: sample::Format, data_layout: DataLayout) -> Option<Self> {
         // `bool::then_some()` is not yet stable as a const fn :(
         if channels == 0 {
             return None;
         }
         
-        Some(EndpointConfig {
+        Some(Self {
             sample_format,
             multi_channel: MultiChannelConfig::new(channels - 1, data_layout)
         })
     } 
     
-    pub fn channel_count(&self) -> NonZeroU16 {
+    #[must_use]
+    pub const fn channel_count(&self) -> NonZeroU16 {
         let mut count = 1;
         
         if let Some(ref mc_cfg) = self.multi_channel {
@@ -68,14 +75,15 @@ pub struct MultiChannelConfig {
 }
 
 impl MultiChannelConfig {
-    pub const fn new(ex_channels: usize, data_layout: DataLayout) -> Option<MultiChannelConfig> {
+    #[must_use]
+    pub const fn new(ex_channels: usize, data_layout: DataLayout) -> Option<Self> {
         // `bool::then_some()` is not yet stable as a const fn :(
         if ex_channels == 0 {
             return None;
         }
 
-        Some(MultiChannelConfig {
-            additional_channels: NonZeroU16::new(ex_channels as _).unwrap(),
+        Some(Self {
+            additional_channels: unsafe { NonZeroU16::new_unchecked(ex_channels as _) },
             data_layout
         })
     }

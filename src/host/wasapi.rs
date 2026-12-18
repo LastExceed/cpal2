@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::{mem, thread};
 use std::time::Duration;
 
-use anyhow::anyhow;
+use anyhow::{anyhow, bail};
 use parking_lot::Mutex;
 use tap::Pipe;
 use wasapi::{AudioClient, Direction as WasapiDirection};
@@ -44,7 +44,7 @@ impl traits::Host for Host {
         let direction = WasapiDirection::try_from(direction)?;
 
         if device::current_default_id(direction)?.is_empty() {
-            return Err(anyhow!("no device connected"));
+            bail!("no device connected");
         }
         
         Ok(Device {
@@ -63,12 +63,12 @@ impl traits::Host for Host {
     ) -> CpalResult<Self::Client> {
         let Some(dev) = device
         else {
-            return Err(anyhow!("WASAPI does not support disconnected clients"));
+            bail!("WASAPI does not support disconnected clients");
         };
         
         match topology {
-            Topology { capture: Some(_)     , render: Some(_)      } => return Err(anyhow!("WASAPI does not support duplex clients")),
-            Topology { capture: None        , render: None         } => return Err(anyhow!("WASAPI does not support phantom streams")),
+            Topology { capture: Some(_)     , render: Some(_)      } => bail!("WASAPI does not support duplex clients"),
+            Topology { capture: None        , render: None         } => bail!("WASAPI does not support phantom streams"),
             Topology { capture: Some(ep_cfg), render: None         } => Client::new(config, ep_cfg, dev, AudioClient::get_audiocaptureclient, processing::capture, data_cb, error_cb),
             Topology { capture: None        , render: Some(ep_cfg) } => Client::new(config, ep_cfg, dev, AudioClient::get_audiorenderclient , processing::render , data_cb, error_cb)
         }
@@ -122,9 +122,10 @@ impl traits::Device for Device {
     }
 }
 
-pub struct Client(Arc<Session>);
+pub struct Client(Arc<Session>); // session is shared with processing thread
 
 impl Client {
+    #[expect(clippy::clone_on_ref_ptr, reason = "sufficiently obvious from name")]
     fn new<DataCb, Processor: 'static>(
         client_config  : ClientConfig,
         endpoint_config: EndpointConfig,
@@ -139,7 +140,7 @@ impl Client {
     {
         let Format::Pcm(pcm) = endpoint_config.sample_format
         else {
-            return Err(anyhow!("WASAPI only supports PCM formats"));
+            bail!("WASAPI only supports PCM formats");
         };
         let waveformat   = create_waveformat(endpoint_config, client_config.sample_rate.unwrap_or(todo2("default SR")))?;
         let audio_client = device.activate(client_config.build_timeout)?.pipe(SendSync);
@@ -225,5 +226,11 @@ impl traits::Client for Client {
             .1
             .pipe(|_hns| todo2::<StreamInstant>(""))
             .pipe(Ok)
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        _ = self.0.stream_state.set(StreamState::Exit, false);
     }
 }

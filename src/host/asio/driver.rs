@@ -1,4 +1,4 @@
-use anyhow::anyhow;
+use anyhow::bail;
 use azo::driver::{Driver, Proxy};
 use azo::dto::{BufferSize, ChannelCounts, ChannelId, ChannelInfoResponse};
 use azo::Host as AzoHost;
@@ -45,7 +45,7 @@ impl Factory {
             .create_driver(clsid)?;
         
         if !driver.init(None) {
-            return Err(anyhow!("driver failed to initialize"));
+            bail!("driver failed to initialize");
         }
 
         let new = driver
