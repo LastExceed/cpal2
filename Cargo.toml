@@ -11,6 +11,7 @@ bytemuck = { version = "1.25.2", features = ["derive"] }
 closure-ffi = "5.2.0"
 enumset = "1.1.15"
 itertools = "0.16.0"
+jack = "0.14.0"
 parking_lot = "0.13.0"
 tap = "1.0.1"
 wasapi = "0.28.0"
