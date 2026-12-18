@@ -1,9 +1,8 @@
 use std::time::Duration;
 
+use crate::config::spec::TopologySpec;
 use crate::config::{ClientConfig, Topology};
-use crate::config::spec::ClientSpec;
-use crate::device_description::DeviceDescription;
-use crate::{CallbackInfo, CpalError, CpalResult, DeviceId, Direction, StreamInstant, traits};
+use crate::{CallbackInfo, CpalError, CpalResult, Direction, StreamInstant, traits};
 
 pub struct Host;
 
@@ -17,10 +16,6 @@ impl traits::Host for Host {
 	}
 
 	fn devices(&self) -> CpalResult<Vec<Self::Device>> {
-		todo!()
-	}
-
-	fn device_by_id(&self, id: &DeviceId) -> CpalResult<Self::Device> {
 		todo!()
 	}
 
@@ -45,23 +40,7 @@ pub struct Device {
 }
 
 impl traits::Device for Device {
-	fn supports_direction(&self, direction: Direction) -> bool {
-		todo!()
-	}
-
-	fn description(&self) -> CpalResult<DeviceDescription> {
-		todo!()
-	}
-
-	fn id(&self) -> CpalResult<DeviceId> {
-		todo!()
-	}
-
-	fn client_spec(&self) -> CpalResult<ClientSpec> {
-		todo!()
-	}
-
-	fn default_config(&self) -> CpalResult<(Topology, ClientConfig)> {
+	fn topology(&self) -> CpalResult<TopologySpec> {
 		todo!()
 	}
 }
