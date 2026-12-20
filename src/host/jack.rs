@@ -101,12 +101,7 @@ impl traits::Client for Client {
 	fn start(&mut self) -> CpalResult<()> {
 		todo!()
 	}
-
-	fn pause(&mut self) -> CpalResult<()> {
-		todo!()
-	}
-
-	fn stop(&mut self, timeout: Option<Duration>) -> CpalResult<()> {
+	fn stop(&mut self) -> CpalResult<()> {
 		todo!()
 	}
 

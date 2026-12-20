@@ -154,12 +154,8 @@ impl traits::Client for Client {
 		self.driver.start()
 	}
 
-	fn pause(&mut self) -> CpalResult<()> {
+	fn stop(&mut self) -> CpalResult<()> {
 		self.driver.stop()
-	}
-
-	fn stop(&mut self, _timeout: Option<Duration>) -> CpalResult<()> {
-		todo!()
 	}
 
 	fn now(&mut self) -> CpalResult<StreamInstant> {

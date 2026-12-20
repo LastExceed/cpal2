@@ -222,27 +222,8 @@ impl traits::Client for Client {
         self.0.audio_client.start_stream().map_err(CpalError::from)
     }
 
-    fn pause(&mut self) -> CpalResult<()> {
+    fn stop(&mut self) -> CpalResult<()> {
         self.0.audio_client.stop_stream().map_err(CpalError::from)
-    }
-
-    fn stop(&mut self, timeout: Option<Duration>) -> CpalResult<()> {
-        if self.0.stream_state.get() == StreamState::Halted {
-            return Ok(());
-        }
-
-        self.0.stream_state.set(StreamState::Draining, false)?;
-
-        let wait_success = self
-            .0
-            .stream_state
-            .event()
-            .wait_single(timeout)?;
-
-        self.0.audio_client.stop_stream()?;
-        self.0.audio_client.reset_stream()?;
-
-        wait_success.ok_or(anyhow!("timeout expired"))
     }
 
     fn now(&mut self) -> CpalResult<StreamInstant> {

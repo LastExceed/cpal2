@@ -28,7 +28,6 @@ pub trait Device {
 
 pub trait Client {
     fn start(&mut self) -> CpalResult<()>;
-    fn pause(&mut self) -> CpalResult<()>;
-    fn stop(&mut self, timeout: Option<Duration>) -> CpalResult<()>;
+    fn stop(&mut self) -> CpalResult<()>;
     fn now(&mut self) -> CpalResult<StreamInstant>;
 }

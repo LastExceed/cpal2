@@ -176,17 +176,10 @@ impl traits::Client for Client {
 		}.into()
 	}
 
-	fn pause(&mut self) -> CpalResult<()> {
+	fn stop(&mut self) -> CpalResult<()> {
 		match self {
 		    Client::Record  (  record_stream) =>   record_stream.cork().block_on(),
 		    Client::Playback(playback_stream) => playback_stream.cork().block_on(),
-		}.into()
-	}
-
-	fn stop(&mut self, timeout: Option<Duration>) -> CpalResult<()> {
-		match self {
-		    Client::Record  (  record_stream) => todo!(),
-		    Client::Playback(playback_stream) => playback_stream.drain(),
 		}.into()
 	}
 
