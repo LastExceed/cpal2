@@ -3,6 +3,7 @@ mod os;
 mod processing;
 mod utils;
 
+use std::num::NonZeroU16;
 use std::sync::Arc;
 use std::{mem, thread};
 use std::time::Duration;
@@ -13,9 +14,10 @@ use tap::Pipe;
 use wasapi::{AudioClient, Direction as WasapiDirection};
 use windows_core::PCWSTR;
 
-use crate::config::{ClientConfig, DataLayout, EndpointConfig, Topology};
-use crate::config::spec::{EndpointSpec, TopologySpec};
-use crate::sample::{Format, Sample};
+use crate::config::DataLayout::Interleaved;
+use crate::config::{ClientConfig, EndpointConfig, Topology};
+use crate::config::spec::{EndpointSpec, MultiChannelSpec, TopologySpec};
+use crate::sample::Format;
 use crate::{CpalError, CpalResult, Direction as CpalDirection, StreamInstant, todo2, traits};
 
 use self::device::Kind::{AutoRouted, Specific};
@@ -36,8 +38,24 @@ impl traits::Host for Host {
         Ok(Self)
     }
 
-    fn devices(&self) -> CpalResult<Vec<Self::Device>> {
-        device::all().map_err(CpalError::from)
+    fn devices(&self, filter: Option<CpalDirection>) -> CpalResult<Vec<Self::Device>> {
+        let mut devices = vec![];
+        
+        if filter == Some(CpalDirection::Duplex) {
+            bail!("WASAPI is not duplex capable")
+        }
+        
+        let extra_props = device::extra_properties();
+        
+        if matches!(filter, None | Some(CpalDirection::Capture)) {
+            devices.extend(device::all_in_direction(WasapiDirection::Capture, &extra_props)?);
+        }
+        
+        if matches!(filter, None | Some(CpalDirection::Render)) {
+            devices.extend(device::all_in_direction(WasapiDirection::Render, &extra_props)?);
+        }
+
+        Ok(devices)
     }
 
     fn default_device(&self, direction: CpalDirection) -> CpalResult<Self::Device> {
@@ -108,16 +126,24 @@ impl Device {
 
 impl traits::Device for Device {
     fn topology(&self) -> CpalResult<TopologySpec> {
-        let mix_format = self.activate(None)?.get_mixformat()?;
         let ep_cfg = EndpointSpec {
-            sample_format: vec![f32::FORMAT], // todo: u8 i16, i24/24, i24/32, i32
-            channel_count: mix_format.get_nchannels() as _,
-            data_layout  : DataLayout::Interleaved.into()
+            sample_formats: vec![
+                Format::PCM_U8,
+                Format::PCM_LE_I16,
+                Format::PCM_LE_I24_PACKED,
+                Format::PCM_LE_I24_IN_32_HIGH,
+                Format::PCM_LE_I32,
+                Format::PCM_LE_F32
+            ],
+            multi_channel: Some(MultiChannelSpec {
+                additional_channels: NonZeroU16::new(31).unwrap(),
+                data_layouts: Interleaved.into()
+            }),
         };
 
         match self.direction {
-            WasapiDirection::Capture => TopologySpec { capture: ep_cfg, render: EndpointSpec::default() },
-            WasapiDirection::Render  => TopologySpec { capture: EndpointSpec::default(), render: ep_cfg }
+            WasapiDirection::Capture => TopologySpec { capture: Some(ep_cfg), render: None         },
+            WasapiDirection::Render  => TopologySpec { capture: None        , render: Some(ep_cfg) }
         }.pipe(Ok)
     }
 }
@@ -148,8 +174,8 @@ impl Client {
         let audio_clock  = audio_client.get_audioclock()?               .pipe(SendSync);
         let buffer_event = audio_client.set_get_eventhandle()?          .pipe(SendSync);
         let total_frames = audio_client.get_buffer_size()?;
-        let scratch_len  = total_frames as usize * waveformat.get_nchannels() as usize * pcm.scalar.align();
-        let mut scratch  = ScratchBuffer::new(scratch_len, pcm.scalar.align());
+        let scratch_len  = total_frames as usize * waveformat.get_nchannels() as usize * pcm.align();
+        let mut scratch  = ScratchBuffer::new(scratch_len, pcm.align()); // cannot use Vec<u8> since we need to guarantee stronger alignment
         let stream_state = WaitableStreamState::new()?;
         let err_cb_arc  = error_cb.pipe(Mutex::new).pipe(Arc::new);
         let session_arc1 = Session { audio_client, audio_clock, stream_state }.pipe(Arc::new);

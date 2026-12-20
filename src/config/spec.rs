@@ -1,9 +1,9 @@
-use std::num::NonZeroU32;
+use std::num::{NonZeroU16, NonZeroU32};
 use std::range::RangeInclusive;
 
 use enumset::EnumSet;
 
-use crate::{ChannelCount, FrameCount, SampleRate, sample};
+use crate::{FrameCount, SampleRate, sample};
 
 use super::DataLayout;
 
@@ -39,13 +39,18 @@ pub enum Stride {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TopologySpec {
-    pub capture: EndpointSpec,
-    pub render : EndpointSpec
+    pub capture: Option<EndpointSpec>,
+    pub render : Option<EndpointSpec>
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
 pub struct EndpointSpec {
-    pub channel_count: ChannelCount,
-    pub sample_format: Vec<sample::Format>,
-    pub data_layout  : EnumSet<DataLayout>
+    pub sample_formats: Vec<sample::Format>,
+    pub multi_channel : Option<MultiChannelSpec>
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MultiChannelSpec {
+	pub additional_channels: NonZeroU16,
+	pub data_layouts       : EnumSet<DataLayout>
 }

@@ -1,7 +1,6 @@
 use crate::{DeviceType, InterfaceType};
 
 use super::Device;
-use itertools::Itertools;
 use std::hash::{Hash, Hasher};
 use tap::Pipe;
 use wasapi::Direction;
@@ -46,7 +45,7 @@ pub fn format_aqs(PROPERTYKEY { fmtid, pid }: &PROPERTYKEY) -> HSTRING {
     format!("{{{fmtid:?}}} {pid}").into()
 }
 
-fn extra_properties() -> IIterable<HSTRING> {
+pub fn extra_properties() -> IIterable<HSTRING> {
     vec![
         format_aqs(&PKEY_AudioEndpoint_FormFactor),
         format_aqs(&PKEY_AudioEndpoint_JackSubType),
@@ -54,19 +53,7 @@ fn extra_properties() -> IIterable<HSTRING> {
     .into()
 }
 
-pub fn all() -> Result<Vec<Device>, WindowsError> {
-    let extra_properties = extra_properties();
-
-    let capture = all_in_direction(Direction::Capture, &extra_properties)?;
-    let render  = all_in_direction(Direction::Render, &extra_properties)?;
-
-    capture
-        .chain(render)
-        .collect_vec()
-        .pipe(Ok)
-}
-
-fn all_in_direction(direction: Direction, extra_props: &IIterable<HSTRING>) -> Result<impl Iterator<Item = Device>, WindowsError> {
+pub fn all_in_direction(direction: Direction, extra_props: &IIterable<HSTRING>) -> Result<impl Iterator<Item = Device>, WindowsError> {
     let fn_get_selector = match direction {
         Direction::Capture => MediaDevice::GetAudioCaptureSelector,
         Direction::Render => MediaDevice::GetAudioRenderSelector
@@ -82,17 +69,17 @@ fn all_in_direction(direction: Direction, extra_props: &IIterable<HSTRING>) -> R
 }
 
 
-pub fn current_default_info(direction: Direction) -> Result<DeviceInformation, WindowsError> {
+pub fn _current_default_info(direction: Direction) -> Result<DeviceInformation, WindowsError> {
     let default_device_id = current_default_id(direction)?;
     let extra_properties  = extra_properties();
 
     DeviceInformation::CreateFromIdAsyncAdditionalProperties(&default_device_id, &extra_properties)?.join()
 }
 
-pub struct PropertyReader(pub IMapView<HSTRING, IInspectable>);
+pub struct _PropertyReader(pub IMapView<HSTRING, IInspectable>);
 
-impl PropertyReader {
-    pub fn types(&self) -> Result<(DeviceType, InterfaceType), WindowsError> {
+impl _PropertyReader {
+    pub fn _types(&self) -> Result<(DeviceType, InterfaceType), WindowsError> {
         let form_factor = self
             .0
             .Lookup(&format_aqs(&PKEY_AudioEndpoint_FormFactor))?
@@ -185,7 +172,7 @@ impl PropertyReader {
         Ok((device_type, interface_type))
     }
 
-    pub fn physical_location(&self) -> Result<Option<String>, WindowsError> {
+    pub fn _physical_location(&self) -> Result<Option<String>, WindowsError> {
         const PHYSICAL_DEVICE_LOCATION: &HSTRING = h!("System.Devices.PhysicalDeviceLocation");
         
         match self.0.Lookup(PHYSICAL_DEVICE_LOCATION) {

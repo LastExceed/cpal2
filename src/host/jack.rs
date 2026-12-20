@@ -2,12 +2,16 @@ use std::time::Duration;
 use anyhow::bail;
 use jack::{AudioIn, AudioOut, ClientOptions, NotificationHandler, Port, PortSpec, ProcessHandler, ProcessScope};
 use tap::Pipe;
-use crate::sample::Sample;
 
 use crate::config::spec::TopologySpec;
 use crate::config::{ClientConfig, DataLayout, EndpointConfig, Topology};
+use crate::sample::Format;
 use crate::utils::PreAlloc;
 use crate::{CallbackInfo, CpalError, CpalResult, Direction, StreamInstant, data_cb_type, todo2, traits};
+
+const FORMAT: Format =
+		if cfg!(target_endian = "big") { Format::PCM_BE_F32 }
+		else                           { Format::PCM_LE_F32 };
 
 pub struct Host;
 
@@ -20,10 +24,10 @@ impl traits::Host for Host {
 		Ok(Self)
 	}
 
-	fn devices(&self) -> CpalResult<Vec<Self::Device>> {
+	fn devices(&self, filter: Option<Direction>) -> CpalResult<Vec<Self::Device>> {
 		let (client, status) = jack::Client::new("cpal_probe", ClientOptions::default())?;
 		
-		
+		todo!()
 	}
 
 	fn default_device(&self, direction: Direction) -> CpalResult<Self::Device> {
@@ -59,7 +63,7 @@ fn validate_endpoint_config(endpoint_config: Option<EndpointConfig>) -> CpalResu
 		return Ok(());
 	};
 	
-	if ep.sample_format != f32::FORMAT {
+	if ep.sample_format != FORMAT {
 		bail!("JACK requires f32 data")
 	}
 
@@ -78,6 +82,7 @@ fn register_ports<PS: PortSpec + Default>(client: &jack::Client, count: usize, p
 	(0..count)
 		.map(|i| client.register_port(&format!("{prefix} {i}"), PS::default()))
 		.collect()
+	
 }
 
 pub struct Device {

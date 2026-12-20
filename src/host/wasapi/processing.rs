@@ -3,7 +3,6 @@ pub mod stream_state;
 
 use super::os::{Event, WindowsResult};
 use super::utils::*;
-use crate::sample::Scalar;
 use crate::*;
 use std::mem::MaybeUninit;
 use tap::Pipe;
@@ -11,8 +10,6 @@ use wasapi::{AudioCaptureClient, AudioClient, AudioClock, AudioRenderClient, Han
 use super::os::bindings::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use self::scratch_buffer::ScratchBuffer;
 use self::stream_state::{StreamState::*, WaitableStreamState};
-
-const F24_PADDED: Scalar = Scalar::Integer { align: 4, bits: 24 };
 
 /// Shared between the `Client` struct and the processing thread
 pub struct Session {
@@ -106,15 +103,11 @@ pub fn capture(
     let scratch = scratch_buf.slice();
     
     let (frame_count, buffer_info) = capture_client.read_from_device(scratch)?;
-    let byte_count = frame_count as usize * channel_count * sample_format.scalar.align();
+    let byte_count = frame_count as usize * channel_count * sample_format.align();
     let data = &mut scratch[..byte_count];
 
     if buffer_info.flags.silent {
-        // all sample formats that WASAPI supports use zero for silence
-        data.fill(0);
-    } else if sample_format.scalar == F24_PADDED {
-        // WASAPI stores I24 in the upper bits
-        shift_down(data);
+        data.fill(0); // all sample formats that WASAPI supports use zero for silence
     }
 
     data_callback(&[data], &mut [], &todo2("cbi"));
@@ -131,29 +124,12 @@ pub fn render(
     channel_count: usize
 ) -> Result<(), WasapiRsError> {
     let frame_count  = audio_client.get_available_space_in_frames()? as usize;
-    let byte_count = frame_count * channel_count * sample_format.scalar.align();
+    let byte_count = frame_count * channel_count * sample_format.align();
 
     let data = &mut scratch_buf.slice()[..byte_count];
     data_callback(&[], &mut [data], &todo2("cbi"));
 
-    if sample_format.scalar == F24_PADDED {
-        // WASAPI stores I24 in the upper bits
-        shift_up(data);
-    }
-
     render_client.write_to_device(data, None)
-}
-
-fn shift_down(data: &mut [u8]) {
-    for sample in bytemuck::cast_slice_mut::<u8, i32>(data) {
-        *sample >>= u8::BITS;
-    }
-}
-
-fn shift_up(data: &mut [u8]) {
-    for sample in bytemuck::cast_slice_mut::<u8, i32>(data) {
-        *sample <<= u8::BITS;
-    }
 }
 
 fn _now_hns() -> u64 {

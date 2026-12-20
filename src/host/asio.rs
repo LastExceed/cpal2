@@ -1,6 +1,7 @@
 mod driver;
 mod utils;
 
+use std::num::NonZeroU16;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -8,10 +9,12 @@ use std::time::Duration;
 use anyhow::anyhow;
 use azo::driver::Metadata;
 use azo::dto::ChannelId;
-use tap::Pipe;
+use tap::{Pipe, TryConv};
 
-use crate::config::{ClientConfig, DataLayout, Topology};
-use crate::config::spec::{EndpointSpec, TopologySpec};
+use crate::config::DataLayout::Planar;
+use crate::config::{ClientConfig, Topology};
+use crate::config::spec::{EndpointSpec, MultiChannelSpec, TopologySpec};
+use crate::sample::Format;
 use crate::{CallbackInfo, CpalResult, Direction, StreamInstant, data_cb_type, error_cb_type, traits};
 
 use self::driver::FriendlyHandle;
@@ -32,7 +35,7 @@ impl traits::Host for Host {
 			.pipe(Ok)
 	}
 
-	fn devices(&self) -> CpalResult<Vec<Self::Device>> {
+	fn devices(&self, _filter: Option<Direction>) -> CpalResult<Vec<Self::Device>> {
 		Metadata
 			::enumerate()?
 			.into_iter()
@@ -84,7 +87,7 @@ impl traits::Host for Host {
 		
 		// SAFETY:
         // `Callbacks` is pinned, and kept alive until the buffers got disposed.
-        // (see the `Drop` implementation of TODO)
+        // (see the `Drop` implementation of `Client`)
         let buf_ptrs = unsafe { driver.create_buffers(channel_ids, chunk_size as _, callbacks.fn_pointers())? };
 
 		context.lock().set_slices(Slices::new(buf_ptrs, cap, chunk_size, topology));
@@ -111,25 +114,25 @@ impl traits::Device for Device {
 		
 		let channel_counts = driver.channel_counts()?;
         
-        let get_ep_spec = |channel_count: i32, input: bool| -> CpalResult<EndpointSpec> {
-			let mut ep_spec = EndpointSpec {
-				channel_count: channel_count as usize,
-				sample_format: vec![],
-				data_layout  : DataLayout::Planar.into(),
-			};
-
-			if channel_count > 0 {
-				// Assume all channels to use the same format since anything else is unrepresentable with cpal's current API.
-				// This might need to be revisted when channel mapping lands
-				let format = driver
-					.channel_info(ChannelId { input, index: 0 })?
-					.sample_type
-					.try_into()?;
-
-				ep_spec.sample_format.push(format);
+        let get_ep_spec = |channel_count: i32, input: bool| -> CpalResult<Option<EndpointSpec>> {
+			if channel_count == 0 {
+				return Ok(None);
 			}
 
-			Ok(ep_spec)
+			EndpointSpec {
+				sample_formats: driver
+					.channel_info(ChannelId { input, index: 0 })? // Assume all channels to use the same format since anything else is unrepresentable with cpal's current API
+					.sample_type
+					.try_conv::<Format>()?
+					.pipe(|format| vec![format]),
+				multi_channel: (channel_count > 1)
+					.then_some(MultiChannelSpec {
+						additional_channels: NonZeroU16::new(channel_count as u16 - 1).unwrap(),
+						data_layouts: Planar.into(),
+					}),
+			}
+			.pipe(Some)
+			.pipe(Ok)
 		};
 
 		TopologySpec {
@@ -161,5 +164,11 @@ impl traits::Client for Client {
 
 	fn now(&mut self) -> CpalResult<StreamInstant> {
 		todo!()
+	}
+}
+
+impl Drop for Client {
+	fn drop(&mut self) {
+		_ = self.driver.dispose_buffers();
 	}
 }

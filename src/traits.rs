@@ -7,7 +7,7 @@ pub trait Host: Sized {
 
     fn new() -> CpalResult<Self>;
 
-    fn devices(&self) -> CpalResult<Vec<Self::Device>>;
+    fn devices(&self, filter: Option<Direction>) -> CpalResult<Vec<Self::Device>>;
     // todo: device_by_id
     fn default_device(&self, direction: Direction) -> CpalResult<Self::Device>;
 

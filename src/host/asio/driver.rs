@@ -11,6 +11,7 @@ use std::sync::{Arc, Weak};
 use tap::Pipe;
 
 use crate::config::spec::SampleRateSpec;
+use crate::utils::COMMON_SAMPLE_RATES;
 use crate::*;
 
 use super::utils::Decorate;
@@ -63,7 +64,7 @@ impl Factory {
 pub struct FriendlyHandle(Proxy);
 
 impl FriendlyHandle {
-    pub fn name(&self) -> String {
+    pub fn _name(&self) -> String {
         self.0
             .name()
             .to_string_lossy()
@@ -82,7 +83,7 @@ impl FriendlyHandle {
             .decorate(&self.0, stringify!(Driver::channel_counts))
     }
 
-    pub fn sample_rates(&self) -> SampleRateSpec {
+    pub fn _sample_rates(&self) -> SampleRateSpec {
         COMMON_SAMPLE_RATES
             .iter()
             .copied()
@@ -97,7 +98,7 @@ impl FriendlyHandle {
             .decorate(&self.0, stringify!(Driver::buffer_size))
     }
 
-    pub fn get_sample_rate(&self) -> CpalResult<SampleRate> {
+    pub fn _get_sample_rate(&self) -> CpalResult<SampleRate> {
         self.0
             .get_sample_rate()
             .decorate(&self.0, stringify!(Driver::get_sample_rate))

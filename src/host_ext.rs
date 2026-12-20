@@ -1,10 +1,11 @@
 use std::array;
+use std::range::RangeInclusive;
 
 use bytemuck::Pod;
 
 use crate::{CallbackInfo, CpalError, CpalResult};
 use crate::config::*;
-use crate::sample::Sample;
+use crate::sample::{Format, Pcm};
 use crate::traits::Host;
 
 pub trait HostExt: Host {
@@ -39,8 +40,8 @@ impl<'raw> Capture<'raw> for () {
 }
 
 // mono capture (optional, just for better ergonomics)
-impl<'raw, S: Sample> Capture<'raw> for &'raw [S] {
-	const ENDPOINT_CONFIG: Option<EndpointConfig> = EndpointConfig::new(1, S::FORMAT, DataLayout::Interleaved);
+impl<'raw, S: PcmSample> Capture<'raw> for &'raw [S] {
+	const ENDPOINT_CONFIG: Option<EndpointConfig> = EndpointConfig::new(1, Format::Pcm(S::PCM), DataLayout::Interleaved);
 
 	fn from_raw(raw: &'raw [&[u8]]) -> Self {
 		bytemuck::cast_slice(raw[0])
@@ -48,11 +49,11 @@ impl<'raw, S: Sample> Capture<'raw> for &'raw [S] {
 }
 
 // interleaved capture
-impl<'raw, S: Sample, const CHANNELS: usize> Capture<'raw> for &'raw [[S; CHANNELS]]
+impl<'raw, S: PcmSample, const CHANNELS: usize> Capture<'raw> for &'raw [[S; CHANNELS]]
 where
 	[S; CHANNELS]: Pod
 {
-	const ENDPOINT_CONFIG: Option<EndpointConfig> = EndpointConfig::new(CHANNELS, S::FORMAT, DataLayout::Interleaved);
+	const ENDPOINT_CONFIG: Option<EndpointConfig> = EndpointConfig::new(CHANNELS, Format::Pcm(S::PCM), DataLayout::Interleaved);
 	
     fn from_raw(raw: &'raw [&[u8]]) -> Self {
 		bytemuck::cast_slice(raw[0])
@@ -60,8 +61,8 @@ where
 }
 
 // planar capture
-impl<'raw, S: Sample, const CHANNELS: usize> Capture<'raw> for [&'raw [S]; CHANNELS] {
-	const ENDPOINT_CONFIG: Option<EndpointConfig> = EndpointConfig::new(CHANNELS, S::FORMAT, DataLayout::Planar);
+impl<'raw, S: PcmSample, const CHANNELS: usize> Capture<'raw> for [&'raw [S]; CHANNELS] {
+	const ENDPOINT_CONFIG: Option<EndpointConfig> = EndpointConfig::new(CHANNELS, Format::Pcm(S::PCM), DataLayout::Planar);
 	
     fn from_raw(raw: &'raw [&[u8]]) -> Self {
 		array::from_fn(|i| bytemuck::cast_slice(raw[i]))
@@ -84,8 +85,8 @@ impl<'raw> Render<'raw> for () {
 }
 
 // mono render (optional, just for better ergonomics)
-impl<'raw, S: Sample> Render<'raw> for &'raw mut [S] {
-	const ENDPOINT_CONFIG: Option<EndpointConfig> = EndpointConfig::new(1, S::FORMAT, DataLayout::Interleaved);
+impl<'raw, S: PcmSample> Render<'raw> for &'raw mut [S] {
+	const ENDPOINT_CONFIG: Option<EndpointConfig> = EndpointConfig::new(1, Format::Pcm(S::PCM), DataLayout::Interleaved);
 
 	fn from_raw(raw: &'raw mut [&mut [u8]]) -> Self {
 		bytemuck::cast_slice_mut(raw[0])
@@ -93,11 +94,11 @@ impl<'raw, S: Sample> Render<'raw> for &'raw mut [S] {
 }
 
 // interleaved render
-impl<'raw, S: Sample, const CHANNELS: usize> Render<'raw> for &'raw mut [[S; CHANNELS]]
+impl<'raw, S: PcmSample, const CHANNELS: usize> Render<'raw> for &'raw mut [[S; CHANNELS]]
 where
 	[S; CHANNELS]: Pod
 {
-	const ENDPOINT_CONFIG: Option<EndpointConfig> = EndpointConfig::new(CHANNELS, S::FORMAT, DataLayout::Interleaved);
+	const ENDPOINT_CONFIG: Option<EndpointConfig> = EndpointConfig::new(CHANNELS, Format::Pcm(S::PCM), DataLayout::Interleaved);
 	
     fn from_raw(raw: &'raw mut [&mut [u8]]) -> Self {
 		bytemuck::cast_slice_mut(raw[0])
@@ -105,8 +106,8 @@ where
 }
 
 // planar render
-impl<'raw, S: Sample, const CHANNELS: usize> Render<'raw> for [&'raw mut [S]; CHANNELS] {
-	const ENDPOINT_CONFIG: Option<EndpointConfig> = EndpointConfig::new(CHANNELS, S::FORMAT, DataLayout::Planar);
+impl<'raw, S: PcmSample, const CHANNELS: usize> Render<'raw> for [&'raw mut [S]; CHANNELS] {
+	const ENDPOINT_CONFIG: Option<EndpointConfig> = EndpointConfig::new(CHANNELS, Format::Pcm(S::PCM), DataLayout::Planar);
 	
     fn from_raw(raw: &'raw mut [&mut [u8]]) -> Self {
 		// array::from_fn(|i| bytemuck::cast_slice_mut(raw[i]))
@@ -124,4 +125,10 @@ impl<'raw, S: Sample, const CHANNELS: usize> Render<'raw> for [&'raw mut [S]; CH
 
 		array
 	}
+}
+
+pub trait PcmSample: Sized + Pod {
+	const PCM: Pcm;
+	const RANGE: RangeInclusive<Self>;
+	const EQUILLIBRIUM: Self;
 }

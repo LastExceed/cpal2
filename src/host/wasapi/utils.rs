@@ -1,8 +1,7 @@
 use crate::config::DataLayout::Planar;
 use crate::config::EndpointConfig;
-use crate::sample::Precision::Single;
-use crate::sample::{Endian, Pcm, Scalar};
-use crate::{CpalError, Direction as CpalDirection, SampleRate, sample};
+use crate::sample::{Bits, Format, MultiByte, Pcm};
+use crate::{CpalError, Direction as CpalDirection, SampleRate};
 use std::mem::MaybeUninit;
 use std::{
     ops::{Deref, DerefMut},
@@ -61,28 +60,39 @@ impl<T> DerefMut for SendSync<T> {
 }
 
 pub fn create_waveformat(endpoint_config: EndpointConfig, sample_rate: SampleRate) -> Result<WaveFormat, CpalError> {
-    let sample::Format::Pcm(Pcm { scalar, endian }) = endpoint_config.sample_format
+    if endpoint_config.data_layout() == Some(Planar) {
+        bail!("WASAPI does not support planar streams");
+    }
+    
+    let Format::Pcm(pcm) = endpoint_config.sample_format
     else {
         bail!("WASAPI does not support DSD streams");
     };
     
-    if endian != Endian::system_native() {
-        bail!("WASAPI does not support non-native endianness");
-    }
-    
-    let (sample_type, align, bits) = match scalar {
-        Scalar::Integer { align, bits } => (SampleType::Int, align, bits),
-        Scalar::Float(Single)           => (SampleType::Float, size_of::<f32>(), size_of::<f32>() as u32 * u8::BITS),
-        Scalar::Float(precision)        => bail!("WASAPI does not support {precision:?} precision float samples")
+    let (sample_type, bit_count) = match endpoint_config.sample_format {
+        Format::PCM_U8     => (SampleType::Int, None),
+        Format::PCM_LE_F32 => (SampleType::Float, None),
+        Format::Pcm(Pcm::Linear {
+            signed: true,
+            multi_byte: Some(MultiByte {
+                big_endian: false,
+                bits,
+                ..
+            })
+        }) => match bits {
+            Some(Bits { high_order_bits: true , count }) => (SampleType::Int, Some(count as usize)),
+            Some(Bits { high_order_bits: false, ..    }) => bail!("WASAPI requires bits to be aligned towards the high end"),
+            None                                         => (SampleType::Int, None)
+        },
+        _ => bail!("unsupported format")
     };
     
-    if endpoint_config.multi_channel.as_ref().is_some_and(|mc_cfg| mc_cfg.data_layout == Planar) {
-        bail!("WASAPI does not support planar streams");
-    }
+    let store_bits = pcm.align() * u8::BITS as usize;
+    let valid_bits = bit_count.unwrap_or(store_bits);
 
     WaveFormat::new(
-        align * u8::BITS as usize,
-        bits as _,
+        store_bits,
+        valid_bits,
         sample_type,
         sample_rate,
         endpoint_config.channel_count().get() as _,

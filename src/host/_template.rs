@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use std::time::Duration;
 
 use crate::config::spec::TopologySpec;
@@ -15,21 +17,21 @@ impl traits::Host for Host {
 		todo!()
 	}
 
-	fn devices(&self) -> CpalResult<Vec<Self::Device>> {
+	fn devices(&self, _filter: Option<Direction>) -> CpalResult<Vec<Self::Device>> {
 		todo!()
 	}
 
-	fn default_device(&self, direction: Direction) -> CpalResult<Self::Device> {
+	fn default_device(&self, _direction: Direction) -> CpalResult<Self::Device> {
 		todo!()
 	}
 
 	fn create_client_raw(
 		&self,
-		device  : Option<Self::Device>,
-		topology: Topology,
-		config  : ClientConfig,
-		data_cb : impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
-		error_cb: impl FnMut(CpalError) + Send + 'static
+		_device  : Option<Self::Device>,
+		_topology: Topology,
+		_config  : ClientConfig,
+		_data_cb : impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
+		_error_cb: impl FnMut(CpalError) + Send + 'static
 	) -> CpalResult<Self::Client> {
 		todo!()
 	}
@@ -58,7 +60,7 @@ impl traits::Client for Client {
 		todo!()
 	}
 
-	fn stop(&mut self, timeout: Option<Duration>) -> CpalResult<()> {
+	fn stop(&mut self, _timeout: Option<Duration>) -> CpalResult<()> {
 		todo!()
 	}
 

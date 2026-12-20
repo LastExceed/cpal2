@@ -1,26 +1,35 @@
-use std::range::RangeInclusive;
-use bytemuck::Pod;
-
-use self::Precision::Single;
-
-pub trait Sample: Sized + Pod {
-	const FORMAT: Format;
-	const QUANTIZATION: RangeInclusive<Self>;
-}
-
-impl Sample for f32 {
-	const FORMAT: Format = Format::Pcm(Pcm {
-		scalar: Scalar::Float(Single),
-		endian: Endian::system_native()
-	});
-
-	const QUANTIZATION: RangeInclusive<Self> = RangeInclusive { start: -1.0, last: 1.0 };
-}
+use std::num::NonZeroUsize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Format {
 	Pcm(Pcm),
     Dsd(Dsd)
+}
+
+impl Format {
+	pub const PCM_U8               : Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: None });
+	pub const PCM_I8               : Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: None });
+	pub const PCM_A_LAW            : Self = Self::Pcm(Pcm::Companding(Companding::ALaw));
+	pub const PCM_U_LAW            : Self = Self::Pcm(Pcm::Companding(Companding::ULaw));
+	pub const PCM_BE_U16           : Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: Some(MultiByte { big_endian: true , extra_bytes: NonZeroUsize::new(1).unwrap(), bits: None }) });
+	pub const PCM_LE_U16           : Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: Some(MultiByte { big_endian: false, extra_bytes: NonZeroUsize::new(1).unwrap(), bits: None }) });
+	pub const PCM_BE_I16           : Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: true , extra_bytes: NonZeroUsize::new(1).unwrap(), bits: None }) });
+	pub const PCM_LE_I16           : Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: false, extra_bytes: NonZeroUsize::new(1).unwrap(), bits: None }) });
+	pub const PCM_BE_U32           : Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: Some(MultiByte { big_endian: true , extra_bytes: NonZeroUsize::new(3).unwrap(), bits: None }) });
+	pub const PCM_LE_U32           : Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: Some(MultiByte { big_endian: false, extra_bytes: NonZeroUsize::new(3).unwrap(), bits: None }) });
+	pub const PCM_BE_I32           : Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: true , extra_bytes: NonZeroUsize::new(3).unwrap(), bits: None }) });
+	pub const PCM_LE_I32           : Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: false, extra_bytes: NonZeroUsize::new(3).unwrap(), bits: None }) });
+	pub const PCM_BE_F32           : Self = Self::Pcm(Pcm::Float { big_endian: true , precision: Precision::Single });
+	pub const PCM_LE_F32           : Self = Self::Pcm(Pcm::Float { big_endian: false, precision: Precision::Single });
+	pub const PCM_BE_I24_PACKED    : Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: true , extra_bytes: NonZeroUsize::new(2).unwrap(), bits: None }) });
+	pub const PCM_LE_I24_PACKED    : Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: false, extra_bytes: NonZeroUsize::new(2).unwrap(), bits: None }) });
+	pub const PCM_BE_I24_IN_32_HIGH: Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: true , extra_bytes: NonZeroUsize::new(3).unwrap(), bits: Some(Bits { count: 24, high_order_bits: true  }) }) });
+	pub const PCM_LE_I24_IN_32_HIGH: Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: false, extra_bytes: NonZeroUsize::new(3).unwrap(), bits: Some(Bits { count: 24, high_order_bits: true  }) }) });
+	pub const PCM_BE_I24_IN_32_LOW : Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: true , extra_bytes: NonZeroUsize::new(3).unwrap(), bits: Some(Bits { count: 24, high_order_bits: false }) }) });
+	pub const PCM_LE_I24_IN_32_LOW : Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: false, extra_bytes: NonZeroUsize::new(3).unwrap(), bits: Some(Bits { count: 24, high_order_bits: false }) }) });
+	pub const DSD_1_LOW            : Self = Self::Dsd(Dsd::LowFirst);
+	pub const DSD_1_HIGH           : Self = Self::Dsd(Dsd::LowFirst);
+	pub const DSD_8                : Self = Self::Dsd(Dsd::BytePadded);
 }
 
 impl Format {
@@ -30,64 +39,55 @@ impl Format {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Pcm {
-	pub endian: Endian,
-	pub scalar: Scalar
+pub enum Pcm {
+	Linear {
+		signed: bool,
+		multi_byte: Option<MultiByte>,
+	},
+	Float {
+		big_endian: bool,
+		precision: Precision
+	},
+	Companding(Companding)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Scalar {
-	Integer {
-		align: usize,
-		bits: u32
-	},
-	Float(Precision)
-}
-
-impl Scalar {
-	pub fn align(self) -> usize {
-		match self {
-			Self::Integer { align, .. } => align,
-			Self::Float(precision) => precision.align(),
-		}
-	}
+pub struct MultiByte {
+	pub big_endian: bool,
+	pub extra_bytes: NonZeroUsize,
+	pub bits: Option<Bits>
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Precision {
-	Half,
 	Single,
-	Double,
-	Quadruple
-}
-
-impl Precision {
-	pub fn align(self) -> usize {
-		match self {
-			Self::Half      => 2,
-			Self::Single    => align_of::<f32>(),
-			Self::Double    => align_of::<f64>(),
-			Self::Quadruple => 16, // size_of::<f128>() not yet stable
-		}
-	}
+	Double
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Endian {
-    Little,
-    Big
+pub enum Companding {
+	ALaw,
+	ULaw
 }
 
-impl Endian {
-	pub const fn system_native() -> Self {
-		if cfg!(target_endian = "little") { Self::Little }
-		else                              { Self::Big }
+impl Pcm {
+	pub fn align(self) -> usize {
+		todo!()
 	}
+}
+
+pub type PrecisionExponent = u32;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Bits {
+	pub count: u32,
+	pub high_order_bits: bool,
+	
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Dsd {
-	Lsb1,
-	Msb1,
-	Ner8
+	LowFirst,
+	HighFirst,
+	BytePadded
 }
