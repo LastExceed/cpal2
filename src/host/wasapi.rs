@@ -177,7 +177,7 @@ impl Client {
         let scratch_len  = total_frames as usize * waveformat.get_nchannels() as usize * pcm.align();
         let mut scratch  = ScratchBuffer::new(scratch_len, pcm.align()); // cannot use Vec<u8> since we need to guarantee stronger alignment
         let stream_state = WaitableStreamState::new()?;
-        let err_cb_arc  = error_cb.pipe(Mutex::new).pipe(Arc::new);
+        let err_cb_arc   = error_cb.pipe(Mutex::new).pipe(Arc::new);
         let session_arc1 = Session { audio_client, audio_clock, stream_state }.pipe(Arc::new);
         let session_arc2 = session_arc1.clone();
         

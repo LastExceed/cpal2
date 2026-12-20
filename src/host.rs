@@ -3,5 +3,7 @@ mod _template;
 pub mod asio;
 #[cfg(feature = "jack")]
 pub mod jack;
+#[cfg(feature = "pulseaudio")]
+pub mod pulseaudio;
 #[cfg(feature = "wasapi")]
 pub mod wasapi;
