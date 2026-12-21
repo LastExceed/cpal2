@@ -1,23 +1,38 @@
 use std::ffi::CString;
-use std::str::FromStr;
-use std::sync::Arc;
-use std::time::Duration;
+use std::num::NonZeroU16;
 
 use anyhow::{anyhow, bail};
 use pollster::FutureExt;
-use pulseaudio::{PlaybackStream, RecordStream};
+use pulseaudio::protocol::sample_spec::MAX_CHANNELS;
+use pulseaudio::{AsPlaybackSource, PlaybackStream, RecordStream};
 use pulseaudio::protocol::stream::StreamFlags;
-use pulseaudio::protocol::{DEFAULT_SOURCE, PlaybackStreamParams, RecordStreamParams, SampleFormat, SampleSpec, SinkInfo, SourceInfo};
+use pulseaudio::protocol::{DEFAULT_SINK, DEFAULT_SOURCE, PlaybackStreamParams, RecordStreamParams, SampleSpec, SinkInfo, SourceInfo};
 use tap::Pipe;
 
-use crate::config::spec::{EndpointSpec, TopologySpec};
+use crate::config::DataLayout::Interleaved;
+use crate::config::spec::{EndpointSpec, MultiChannelSpec, TopologySpec};
 use crate::config::{ClientConfig, Topology};
-use crate::sample::Endianness::{Big, Little};
-use crate::sample::Precision::Single;
-use crate::sample::{Pcm, Quantization};
-use crate::{CallbackInfo, CpalError, CpalResult, Direction, StreamInstant, sample, todo2, traits};
+use crate::{CallbackInfo, CpalError, CpalResult, Direction, StreamInstant, todo2, traits};
+use pulseaudio::protocol::SampleFormat as PulseFormat;
+use crate::sample::Format as CpalFormat;
 
-pub struct Host(Arc<pulseaudio::Client>);
+const SUPPORTED_FORMATS: [CpalFormat; 13] = [
+	CpalFormat::PCM_U8,
+	CpalFormat::PCM_A_LAW,
+	CpalFormat::PCM_U_LAW,
+	CpalFormat::PCM_LE_I16,
+	CpalFormat::PCM_BE_I16,
+	CpalFormat::PCM_LE_F32,
+	CpalFormat::PCM_BE_F32,
+	CpalFormat::PCM_LE_I32,
+	CpalFormat::PCM_BE_I32,
+	CpalFormat::PCM_LE_I24_PACKED,
+	CpalFormat::PCM_BE_I24_PACKED,
+	CpalFormat::PCM_LE_I24_IN_32_LOW,
+	CpalFormat::PCM_BE_I24_IN_32_LOW
+];
+
+pub struct Host(pulseaudio::Client);
 
 impl traits::Host for Host {
 	type Device = Device;
@@ -25,21 +40,23 @@ impl traits::Host for Host {
 
 
 	fn new() -> CpalResult<Self> {
-		todo!()
+		"cpal_probe"
+			.parse::<CString>()
+			.unwrap() // infallible
+			.pipe(pulseaudio::Client::from_env)?
+			.pipe(Self)
+			.pipe(Ok)
 	}
 
 	fn devices(&self, filter: Option<Direction>) -> CpalResult<Vec<Self::Device>> {
 		if filter == Some(Direction::Duplex) {
 			bail!("PulseAudio is not duplex capable");
 		}
-		
-		let name = "cpal_probe".parse().unwrap();
-		let pa_client = pulseaudio::Client::from_env(name).unwrap();
 
 		let mut devices = vec![];
 
 		if matches!(filter, None | Some(Direction::Capture)) {
-			pa_client
+			self.0
 				.list_sources()
 				.block_on()?
 				.into_iter()
@@ -48,7 +65,7 @@ impl traits::Host for Host {
 		}
 
 		if matches!(filter, None | Some(Direction::Render)) {
-			pa_client
+			self.0
 				.list_sinks()
 				.block_on()?
 				.into_iter()
@@ -77,13 +94,13 @@ impl traits::Host for Host {
 
 	fn create_client_raw(
 		&self,
-		device  : Option<Self::Device>,
-		topology: Topology,
-		config  : ClientConfig,
-		data_cb : impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
-		error_cb: impl FnMut(CpalError) + Send + 'static
+		device     : Option<Self::Device>,
+		topology   : Topology,
+		config     : ClientConfig,
+		mut data_cb: impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
+		_error_cb  : impl FnMut(CpalError) + Send + 'static
 	) -> CpalResult<Self::Client> {
-		let name = "cpal_pa_client".parse().unwrap();
+		let name: CString = "cpal_pa_client".parse().unwrap();
 		let pa_client = pulseaudio::Client::from_env(name).unwrap();
 
 		let (is_capture, endpoint_config) = match topology {
@@ -111,7 +128,7 @@ impl traits::Host for Host {
 			    channel_map,
 			    source_index: match device {
 				    Some(Device::Source(source)) => Some(source.index),
-					Some(Device::Sink(sink))     => bail!("cannot record a sink"),
+					Some(Device::Sink(_))        => bail!("cannot record a sink"),
 				    None                         => None,
 				},
 			    buffer_attr,
@@ -119,25 +136,38 @@ impl traits::Host for Host {
 				..Default::default()
 			};
 
-			let record_stream = pa_client.create_record_stream(params, todo2("my sink")).block_on()?;
+			let callback = move |buf: &[u8]| {
+				data_cb(&[buf], &mut [], todo2("cbi"));
+			};
+
+			pa_client
+				.create_record_stream(params, callback)
+				.block_on()?
+				.pipe(Client::Record)
 		} else {
 			let params = PlaybackStreamParams {
 			    sample_spec,
 			    channel_map,
 			    sink_index: match device {
-				    Some(Device::Source(source)) => bail!("cannot play on a source"),
-					Some(Device::Sink(sink))     => Some(sink.index),
-				    None                         => None,
+				    Some(Device::Source(_))  => bail!("cannot play on a source"),
+					Some(Device::Sink(sink)) => Some(sink.index),
+				    None                     => None,
 				},
 			    buffer_attr,
 			    flags,
 				..Default::default()
 			};
+			
+			let callback = move |buf: &mut [u8]| {
+				data_cb(&[], &mut [buf], todo2("cbi"));
+				buf.len()
+			};
 
-			let playback_stream = pa_client.create_playback_stream(params, todo2("my source")).block_on()?;
-		}
-
-		todo!()
+			pa_client
+				.create_playback_stream(params, callback.as_playback_source())
+				.block_on()?
+				.pipe(Client::Playback)
+		}.pipe(Ok)
 	}
 }
 
@@ -147,19 +177,19 @@ pub enum Device {
 }
 
 impl traits::Device for Device {
-	fn topology(&self) -> CpalResult<TopologySpec> {
-		match self {
-		    Device::Source(source_info) => source_info.,
-		    Device::Sink  (  sink_info) => todo!(),
-		}
+	fn topology(&self) -> CpalResult<TopologySpec> {		
+		let endpoint_config = EndpointSpec {
+			sample_formats: SUPPORTED_FORMATS.into(),
+			multi_channel : Some(MultiChannelSpec {
+				additional_channels: NonZeroU16::new(MAX_CHANNELS as u16 - 1).unwrap(),
+				data_layouts       : Interleaved.into()
+			})
+		};
 		
-		TopologySpec {
-		    capture: Some(EndpointSpec {
-		        sample_format: todo!(),
-		        data_layout  : todo!(),
-		    }),
-		    render: todo!(),
-		}
+		match self {
+			Self::Source(_) => TopologySpec { capture: Some(endpoint_config), render: None },
+			Self::Sink(_)   => TopologySpec { capture: None, render: Some(endpoint_config) }
+		}.pipe(Ok)
 	}
 }
 
@@ -171,16 +201,20 @@ pub enum Client {
 impl traits::Client for Client {
 	fn start(&mut self) -> CpalResult<()> {
 		match self {
-		    Client::Record  (  record_stream) =>   record_stream.uncork().block_on(),
-		    Client::Playback(playback_stream) => playback_stream.uncork().block_on(),
-		}.into()
+		    Client::Record  (  record_stream) =>   record_stream.uncork().block_on()?,
+		    Client::Playback(playback_stream) => playback_stream.uncork().block_on()?,
+		}
+		
+		Ok(())
 	}
 
 	fn stop(&mut self) -> CpalResult<()> {
 		match self {
-		    Client::Record  (  record_stream) =>   record_stream.cork().block_on(),
-		    Client::Playback(playback_stream) => playback_stream.cork().block_on(),
-		}.into()
+		    Client::Record  (  record_stream) =>   record_stream.cork().block_on()?,
+		    Client::Playback(playback_stream) => playback_stream.cork().block_on()?,
+		}
+		
+		Ok(())
 	}
 
 	fn now(&mut self) -> CpalResult<StreamInstant> {
@@ -188,25 +222,46 @@ impl traits::Client for Client {
 	}
 }
 
-impl From<sample::Format> for SampleFormat {
-    fn from(value: sample::Format) -> Self {
+impl From<CpalFormat> for PulseFormat {
+    fn from(value: CpalFormat) -> Self {
     	match value {
-	        sample::Format::PCM_U8 => SampleFormat::U8,
-	        sample::Format::PCM_I16_LE => SampleFormat::S16Le,
-	        sample::Format::PCM_I16_BE => SampleFormat::S16Be,
-	        sample::Format::PCM_F32_LE => SampleFormat::Float32Le,
-	        sample::Format::PCM_F32_BE => SampleFormat::Float32Be,
-	        sample::Format::PCM_I32_LE => SampleFormat::S32Le,
-	        sample::Format::PCM_I32_BE => SampleFormat::S32Be,
-	        sample::Format::PCM_I24 => SampleFormat::S24Le,
-	        sample::Format:: => SampleFormat::S24Be,
-	        sample::Format:: => SampleFormat::S24In32Le,
-	        sample::Format:: => SampleFormat::S24In32Be,
-			_ => SampleFormat::Invalid
+	        CpalFormat::PCM_U8               => Self::U8,
+			CpalFormat::PCM_A_LAW            => Self::Alaw,
+			CpalFormat::PCM_U_LAW            => Self::Ulaw,
+	        CpalFormat::PCM_LE_I16           => Self::S16Le,
+	        CpalFormat::PCM_BE_I16           => Self::S16Be,
+	        CpalFormat::PCM_LE_F32           => Self::Float32Le,
+	        CpalFormat::PCM_BE_F32           => Self::Float32Be,
+	        CpalFormat::PCM_LE_I32           => Self::S32Le,
+	        CpalFormat::PCM_BE_I32           => Self::S32Be,
+	        CpalFormat::PCM_LE_I24_PACKED    => Self::S24Le,
+	        CpalFormat::PCM_BE_I24_PACKED    => Self::S24Be,
+	        CpalFormat::PCM_LE_I24_IN_32_LOW => Self::S24In32Le,
+	        CpalFormat::PCM_BE_I24_IN_32_LOW => Self::S24In32Be,
+			_                                => Self::Invalid
         }
     }
 }
 
-impl From<SampleFormat> for sample::Format {
-	
+impl TryFrom<PulseFormat> for CpalFormat {
+	type Error = CpalError;
+
+	fn try_from(value: PulseFormat) -> Result<Self, Self::Error> {
+		match value {
+	        PulseFormat::U8        => Self::PCM_U8              ,
+			PulseFormat::Alaw      => Self::PCM_A_LAW           ,
+			PulseFormat::Ulaw      => Self::PCM_U_LAW           ,
+	        PulseFormat::S16Le     => Self::PCM_LE_I16          ,
+	        PulseFormat::S16Be     => Self::PCM_BE_I16          ,
+	        PulseFormat::Float32Le => Self::PCM_LE_F32          ,
+	        PulseFormat::Float32Be => Self::PCM_BE_F32          ,
+	        PulseFormat::S32Le     => Self::PCM_LE_I32          ,
+	        PulseFormat::S32Be     => Self::PCM_BE_I32          ,
+	        PulseFormat::S24Le     => Self::PCM_LE_I24_PACKED   ,
+	        PulseFormat::S24Be     => Self::PCM_BE_I24_PACKED   ,
+	        PulseFormat::S24In32Le => Self::PCM_LE_I24_IN_32_LOW,
+	        PulseFormat::S24In32Be => Self::PCM_BE_I24_IN_32_LOW,
+			PulseFormat::Invalid   => todo!()
+        }.pipe(Ok)
+	}
 }

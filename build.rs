@@ -1,4 +1,5 @@
 fn main() {
+	#[cfg(feature = "wasapi")]
 	windows_bindgen::builder()
 		.filters([
 			"ActivateAudioInterfaceAsync",

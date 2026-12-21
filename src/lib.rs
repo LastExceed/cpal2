@@ -9,9 +9,9 @@ fn todo2<T>(_s: &str) -> T {
     todo!()
 }
 
-pub fn default_host() -> impl traits::Host {
-	todo2::<host::wasapi::Host>("")
-}
+// pub fn default_host() -> impl traits::Host {
+// 	todo!()
+// }
 
 use crate::config::{ClientConfig, Topology};
 
