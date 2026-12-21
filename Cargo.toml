@@ -4,13 +4,16 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
-default = ["asio", "wasapi"]
 asio = [
 	"dep:azo",
 	"dep:closure-ffi"
 ]
 jack = [
 	"dep:jack"
+]
+pulseaudio = [
+	"dep:pollster",
+	"dep:pulseaudio"
 ]
 wasapi = [
 	"dep:audio_thread_priority",
@@ -23,23 +26,30 @@ wasapi = [
 	"dep:windows-bindgen"
 ]
 
-[dependencies]
-anyhow = "1.0.105"
-audio_thread_priority = { version = "0.38.0", optional = true }
-azo = { version = "0.6.1", features = ["host"], optional = true }
-bytemuck = { version = "1.25.2", features = ["derive"] }
-closure-ffi = { version = "5.2.0", optional = true }
-enumset = "1.1.15"
-jack = { version = "0.14.0", optional = true }
-parking_lot = { version = "0.13.0", optional = true }
-pollster = { version = "1.0.3", optional = true }
-pulseaudio = { version = "0.3.2", optional = true }
-tap = "1.0.1"
-wasapi = { version = "0.28.0", optional = true }
-windows-collections = { version = "0.101.0", optional = true }
-windows-core = { version = "0.101.0", optional = true }
-windows-future = { version = "0.101.0", optional = true }
-windows-time = { version = "0.101.0", optional = true }
-
-[build-dependencies]
+[target.'cfg(target_os = "windows")'.build-dependencies]
 windows-bindgen = { version = "0.104.0", optional = true }
+
+[dependencies]
+# core dependencies
+anyhow                = { version = "1.0.105" }
+enumset               = { version = "1.1.15"  }
+tap                   = { version = "1.0.1"   }
+bytemuck              = { version = "1.25.2" , features = ["derive"] }
+
+# optional dependencies
+audio_thread_priority = { version = "0.38.0" , optional = true }
+closure-ffi           = { version = "5.2.0"  , optional = true }
+jack                  = { version = "0.14.0" , optional = true }
+parking_lot           = { version = "0.13.0" , optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+pollster              = { version = "1.0.3"  , optional = true }
+pulseaudio            = { version = "0.3.2"  , optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+azo                   = { version = "0.6.1"  , optional = true, features = ["host"] }
+wasapi                = { version = "0.28.0" , optional = true }
+windows-collections   = { version = "0.101.0", optional = true }
+windows-core          = { version = "0.101.0", optional = true }
+windows-future        = { version = "0.101.0", optional = true }
+windows-time          = { version = "0.101.0", optional = true }
