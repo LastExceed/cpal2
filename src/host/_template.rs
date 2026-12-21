@@ -1,7 +1,5 @@
 #![allow(dead_code)]
 
-use std::time::Duration;
-
 use crate::config::spec::TopologySpec;
 use crate::config::{ClientConfig, Topology};
 use crate::{CallbackInfo, CpalError, CpalResult, Direction, StreamInstant, traits};

@@ -1,11 +1,10 @@
 pub mod bindings;
 
 use crate::CpalResult;
-use self::bindings::{CreateEventW, DWORD, HANDLE, INFINITE, SetEvent, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT, WaitForMultipleObjects, WaitForSingleObject, CloseHandle, CoTaskMemFree, GetCurrentThread, LPOLESTR, SetThreadPriority, StringFromIID, THREAD_PRIORITY_IDLE, THREAD_PRIORITY_TIME_CRITICAL};
+use self::bindings::{CreateEventW, DWORD, HANDLE, INFINITE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT, WaitForSingleObject, CloseHandle, GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_IDLE, THREAD_PRIORITY_TIME_CRITICAL};
 use std::time::Duration;
 use audio_thread_priority::{RtPriorityHandle, demote_current_thread_from_real_time, promote_current_thread_to_real_time};
 use tap::Pipe;
-use windows_core::GUID;
 
 pub type WindowsError     = windows_core::Error;
 pub type WindowsResult<T> = Result<T, WindowsError>;
@@ -57,10 +56,6 @@ impl Event {
         self.0
     }
 
-    pub fn set_signaled(&self) -> Result<(), WindowsError> {
-        unsafe { SetEvent(self.0).ok() }
-    }
-
     pub fn wait_single(&self, timeout: Option<Duration>) -> WindowsResult<bool> {
         let millis = timeout.map_or(INFINITE, |duration| duration.as_millis() as _);
         match unsafe { WaitForSingleObject(self.0, millis) } {
@@ -70,42 +65,10 @@ impl Event {
             _           => unreachable!()
         }
     }
-
-    pub fn wait_multiple(events: &[HANDLE], timeout: Option<Duration>) -> WindowsResult<Option<usize>> {
-        let dwmilliseconds = timeout.map_or(INFINITE, |duration| duration.as_millis() as _);
-        let wait_event = unsafe { WaitForMultipleObjects(events.len() as _, events.as_ptr(), false, dwmilliseconds) };
-
-        #[deny(nonstandard_style, reason = "prevent accidental wildcards")]
-        match wait_event {
-            WAIT_TIMEOUT_ => Ok(None),
-            WAIT_FAILED_  => Err(windows_core::Error::from_thread()),
-            i             => Ok(Some(i as _))
-        }
-    }
 }
 
 impl Drop for Event {
     fn drop(&mut self) {
         _ = unsafe { CloseHandle(self.0) };
-    }
-}
-
-pub struct OleString(pub LPOLESTR);
-
-impl OleString {
-    pub fn from_iid(iid: &GUID) -> Result<Self, WindowsError> {
-        let mut out = LPOLESTR::default();
-        unsafe {
-            StringFromIID(iid, &raw mut out).ok()?;
-            
-        }
-        
-        Ok(Self(out))
-    }
-}
-
-impl Drop for OleString {
-    fn drop(&mut self) {
-        unsafe { CoTaskMemFree(self.0.cast()) };
     }
 }

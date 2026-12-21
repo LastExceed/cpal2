@@ -4,7 +4,6 @@ mod utils;
 use std::num::NonZeroU16;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::anyhow;
 use azo::driver::Metadata;

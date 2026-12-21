@@ -4,7 +4,8 @@ use super::Device;
 use std::hash::{Hash, Hasher};
 use tap::Pipe;
 use wasapi::Direction;
-use super::os::{OleString, WindowsError, bindings::*};
+use super::os::bindings::*;
+use super::os::WindowsError;
 use windows_collections::{IIterable, IMapView, IVectorView};
 use windows_core::{Array, HSTRING, IInspectable, Interface, h};
 
@@ -21,15 +22,6 @@ impl Hash for Kind {
             info.as_raw().hash(state);
         }
     }
-}
-
-pub fn autorouting_id(direction: Direction) -> Result<OleString, WindowsError> {
-    let guid = match direction {
-        Direction::Render  => DEVINTERFACE_AUDIO_RENDER,
-        Direction::Capture => DEVINTERFACE_AUDIO_CAPTURE,
-    };
-    
-    OleString::from_iid(&guid)
 }
 
 pub fn current_default_id(direction: Direction) -> Result<HSTRING, WindowsError> {

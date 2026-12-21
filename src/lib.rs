@@ -13,8 +13,6 @@ pub fn default_host() -> impl traits::Host {
 	todo2::<host::wasapi::Host>("")
 }
 
-use std::time::Duration;
-
 use crate::config::{ClientConfig, Topology};
 
 pub type ChannelCount = usize;

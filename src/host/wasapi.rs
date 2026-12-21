@@ -5,28 +5,37 @@ mod utils;
 
 use std::num::NonZeroU16;
 use std::sync::Arc;
-use std::{mem, thread};
+use std::mem;
 use std::time::Duration;
 
 use anyhow::{anyhow, bail};
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex};
 use tap::Pipe;
 use wasapi::{AudioClient, Direction as WasapiDirection};
-use windows_core::PCWSTR;
+use windows_core::EventRevoker;
 
 use crate::config::DataLayout::Interleaved;
-use crate::config::{ClientConfig, EndpointConfig, Topology};
+use crate::config::{ClientConfig, Topology};
 use crate::config::spec::{EndpointSpec, MultiChannelSpec, TopologySpec};
 use crate::sample::Format;
-use crate::{CpalError, CpalResult, Direction as CpalDirection, StreamInstant, todo2, traits};
+use crate::{CpalError, CpalResult, Direction as CpalDirection, StreamInstant, error_cb_type, todo2, traits};
 
 use self::device::Kind::{AutoRouted, Specific};
 use self::os::bindings::MediaDevice;
-use self::os::{RtPriority, WindowsResult};
+use self::os::WindowsResult;
+use self::processing::StreamState::{Exit, Halted, Running};
 use self::processing::scratch_buffer::ScratchBuffer;
-use self::processing::stream_state::{StreamState, WaitableStreamState};
-use self::processing::{FnGetProcessor, FnProcess, Session};
-use self::utils::{SendSync, activate_audio_interface, create_waveformat};
+use self::processing::Shared;
+use self::utils::{activate_audio_interface, create_waveformat};
+
+const SUPPORTED_FORMATS: [Format; 6] = [
+    Format::PCM_U8,
+    Format::PCM_LE_I16,
+    Format::PCM_LE_I24_PACKED,
+    Format::PCM_LE_I24_IN_32_HIGH,
+    Format::PCM_LE_I32,
+    Format::PCM_LE_F32
+];
 
 pub struct Host;
 
@@ -79,17 +88,63 @@ impl traits::Host for Host {
         data_cb : impl FnMut(&[&[u8]], &mut [&mut [u8]], &crate::CallbackInfo) + Send + 'static,
         error_cb: impl FnMut(CpalError) + Send + 'static
     ) -> CpalResult<Self::Client> {
-        let Some(dev) = device
+        let Some(device) = device
         else {
             bail!("WASAPI does not support disconnected clients");
         };
         
-        match topology {
+        let (endpoint_config, direction) = match topology {
             Topology { capture: Some(_)     , render: Some(_)      } => bail!("WASAPI does not support duplex clients"),
             Topology { capture: None        , render: None         } => bail!("WASAPI does not support phantom streams"),
-            Topology { capture: Some(ep_cfg), render: None         } => Client::new(config, ep_cfg, dev, AudioClient::get_audiocaptureclient, processing::capture, data_cb, error_cb),
-            Topology { capture: None        , render: Some(ep_cfg) } => Client::new(config, ep_cfg, dev, AudioClient::get_audiorenderclient , processing::render , data_cb, error_cb)
+            Topology { capture: Some(cap_ep), render: None         } => (cap_ep, WasapiDirection::Capture),
+            Topology { capture: None        , render: Some(ren_ep) } => (ren_ep, WasapiDirection::Render)
+        };
+
+        let mut audio_client = device.activate(config.build_timeout)?;
+        
+        let waveformat = create_waveformat(endpoint_config, config.sample_rate.unwrap_or(todo2("default SR")))?;
+        audio_client.initialize_client(&waveformat, direction, wasapi::StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: 0 }, None)?;
+        
+        let error_cb = error_cb.pipe(Mutex::new).pipe(Arc::new);
+
+        let processing_context = processing::Context {
+            buffer_event: audio_client.set_get_eventhandle()?,
+            scratch     : ScratchBuffer::new( // cannot use Vec<u8> as we need to guarantee stronger alignment
+                audio_client.get_buffer_size()? as usize,
+                waveformat.get_blockalign() as _
+            ),
+            data_cb,
+            _dcc_revoker: match device.kind {
+                AutoRouted  => Some(register_device_change_callback(direction, &error_cb)?),
+                Specific(_) => None
+            },
+            shared: Shared {
+                audio_clock : audio_client.get_audioclock()?,
+                audio_client,
+                stream_state: Mutex::new(Halted),
+                condvar     : Condvar::new(),
+            }.pipe(Arc::new)
+        };
+        
+        let shared = Arc::clone(&processing_context.shared);
+        
+        match direction {
+            WasapiDirection::Capture => processing::spawn_thread(AudioClient::get_audiocaptureclient, processing::capture, processing_context, error_cb)?,
+            WasapiDirection::Render  => processing::spawn_thread(AudioClient::get_audiorenderclient , processing::render , processing_context, error_cb)?
         }
+        
+        shared
+            .pipe(Client)
+            .pipe(Ok)
+    }
+}
+
+fn register_device_change_callback(direction: WasapiDirection, error_cb: &Arc<Mutex<error_cb_type!()>>) -> WindowsResult<EventRevoker> {
+    let error_cb  = Arc::clone(error_cb);
+
+    match direction {
+        WasapiDirection::Capture => MediaDevice::DefaultAudioCaptureDeviceChanged(move |_, _| error_cb.lock()(anyhow!("device changed"))),
+        WasapiDirection::Render  => MediaDevice::DefaultAudioRenderDeviceChanged (move |_, _| error_cb.lock()(anyhow!("device changed")))
     }
 }
 
@@ -99,42 +154,29 @@ pub struct Device {
 }
 
 impl Device {    
-    fn activate(&self, timeout: Option<Duration>) -> WindowsResult<AudioClient> {
+    fn activate(&self, timeout: Option<Duration>) -> CpalResult<AudioClient> {
         match self.kind {
-            Specific(ref info) => activate_audio_interface(&info.Id()?, timeout),
-            AutoRouted => {
-                // duplicating the `activate_audio_interface()` call
-                // because the above uses `HSTRING`, but here we use `OleString`,
-                // which we then convert to `PCWSTR` because there can never be enough string types.
-                let ole_string = device::autorouting_id(self.direction)?;
-                let pcwstr = PCWSTR::from_raw(ole_string.0);
-                activate_audio_interface(pcwstr, timeout)
-            },
-        }
-        .map(|iaudioclient| {
-            // workaround until <https://github.com/HEnquist/wasapi-rs/pull/74>
-            // wasapi-rs is on an older version of windows-rs than us,
-            // so its `IAudioClient` type is distinct from ours.
+            Specific(ref info) => {
+                let iaudioclient = activate_audio_interface(&info.Id()?, timeout)?;
 
-            // SAFETY:
-            // Both versions of `IAudioClient` are `repr(transparent)`
-            let old_iaudioclient = unsafe { mem::transmute(iaudioclient) };
-            AudioClient::from_iaudioclient(old_iaudioclient, self.direction)
-        })
+                // workaround until <https://github.com/HEnquist/wasapi-rs/pull/74>
+                // wasapi-rs is on an older version of windows-rs than us,
+                // so its `IAudioClient` type is distinct from ours.
+
+                // SAFETY:
+                // Both versions of `IAudioClient` are `repr(transparent)` around `NonNull<c_void>`
+                let old_iaudioclient = unsafe { mem::transmute(iaudioclient) };
+                AudioClient::from_iaudioclient(old_iaudioclient, self.direction)
+            },
+            AutoRouted => AudioClient::new_default_device_client(self.direction)?,
+        }.pipe(Ok)
     }
 }
 
 impl traits::Device for Device {
     fn topology(&self) -> CpalResult<TopologySpec> {
         let ep_cfg = EndpointSpec {
-            sample_formats: vec![
-                Format::PCM_U8,
-                Format::PCM_LE_I16,
-                Format::PCM_LE_I24_PACKED,
-                Format::PCM_LE_I24_IN_32_HIGH,
-                Format::PCM_LE_I32,
-                Format::PCM_LE_F32
-            ],
+            sample_formats: SUPPORTED_FORMATS.into(),
             multi_channel: Some(MultiChannelSpec {
                 additional_channels: NonZeroU16::new(31).unwrap(),
                 data_layouts: Interleaved.into()
@@ -148,82 +190,19 @@ impl traits::Device for Device {
     }
 }
 
-pub struct Client(Arc<Session>); // session is shared with processing thread
-
-impl Client {
-    #[expect(clippy::clone_on_ref_ptr, reason = "sufficiently obvious from name")]
-    fn new<DataCb, Processor: 'static>(
-        client_config  : ClientConfig,
-        endpoint_config: EndpointConfig,
-        device         : Device,
-        fn_get_proc    : FnGetProcessor<Processor>,
-        fn_process     : FnProcess<Processor, DataCb>,
-        mut data_cb    : DataCb,
-        error_cb       : impl FnMut(CpalError) + Send + 'static
-    ) -> CpalResult<Self>
-    where
-        DataCb: FnMut(&[&[u8]], &mut [&mut [u8]], &crate::CallbackInfo) + Send + 'static
-    {
-        let Format::Pcm(pcm) = endpoint_config.sample_format
-        else {
-            bail!("WASAPI only supports PCM formats");
-        };
-        let waveformat   = create_waveformat(endpoint_config, client_config.sample_rate.unwrap_or(todo2("default SR")))?;
-        let audio_client = device.activate(client_config.build_timeout)?.pipe(SendSync);
-        let processor    = audio_client.pipe_deref(fn_get_proc)?        .pipe(SendSync);
-        let audio_clock  = audio_client.get_audioclock()?               .pipe(SendSync);
-        let buffer_event = audio_client.set_get_eventhandle()?          .pipe(SendSync);
-        let total_frames = audio_client.get_buffer_size()?;
-        let scratch_len  = total_frames as usize * waveformat.get_nchannels() as usize * pcm.align();
-        let mut scratch  = ScratchBuffer::new(scratch_len, pcm.align()); // cannot use Vec<u8> since we need to guarantee stronger alignment
-        let stream_state = WaitableStreamState::new()?;
-        let err_cb_arc   = error_cb.pipe(Mutex::new).pipe(Arc::new);
-        let session_arc1 = Session { audio_client, audio_clock, stream_state }.pipe(Arc::new);
-        let session_arc2 = session_arc1.clone();
-        
-        let revoker = if device.kind == AutoRouted {
-            let err_cb_arc2  = err_cb_arc.clone();
-
-            match device.direction {
-                WasapiDirection::Capture => MediaDevice::DefaultAudioCaptureDeviceChanged(move |_, _| err_cb_arc2.lock()(anyhow!("device changed"))),
-                WasapiDirection::Render  => MediaDevice::DefaultAudioRenderDeviceChanged (move |_, _| err_cb_arc2.lock()(anyhow!("device changed")))
-            }
-            .pipe(SendSync)
-            .pipe(Some)
-        } else {
-            None
-        };
-        
-        thread::Builder::new()
-            .name("cpal_wasapi_processing".to_owned())
-            .spawn(move || {
-                 // RAII guards
-                let _revoker = revoker;
-                let _priority = RtPriority::new();
-
-                _ = session_arc1.run_loop(
-                    &buffer_event,
-                    &{ processor }.0, // because move semantics
-                    &mut scratch,
-                    &mut data_cb,
-                    fn_process,
-                    pcm,
-                    endpoint_config.channel_count().get() as _,
-                )
-                .map_err(|error| err_cb_arc.lock()(error));
-            })?;
-
-        Ok(Self(session_arc2))
-    }
-}
+pub struct Client(Arc<Shared>);
 
 impl traits::Client for Client {
     fn start(&mut self) -> CpalResult<()> {
-        self.0.audio_client.start_stream().map_err(CpalError::from)
+        *self.0.stream_state.lock() = Running;
+        self.0.audio_client.start_stream()?;
+        Ok(())
     }
 
     fn stop(&mut self) -> CpalResult<()> {
-        self.0.audio_client.stop_stream().map_err(CpalError::from)
+        self.0.audio_client.stop_stream()?;
+        *self.0.stream_state.lock() = Halted;
+        Ok(())
     }
 
     fn now(&mut self) -> CpalResult<StreamInstant> {
@@ -238,6 +217,6 @@ impl traits::Client for Client {
 
 impl Drop for Client {
     fn drop(&mut self) {
-        _ = self.0.stream_state.set(StreamState::Exit, false);
+        *self.0.stream_state.lock() = Exit;
     }
 }

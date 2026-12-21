@@ -1,5 +1,5 @@
 use crate::config::spec::TopologySpec;
-use crate::{CallbackInfo, ClientConfig, CpalError, CpalResult, Direction, Duration, StreamInstant, Topology};
+use crate::{CallbackInfo, ClientConfig, CpalError, CpalResult, Direction, StreamInstant, Topology};
 
 pub trait Host: Sized {
     type Client: Client;
