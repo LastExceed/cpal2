@@ -6,7 +6,8 @@ edition = "2024"
 [features]
 asio = [
 	"dep:azo",
-	"dep:closure-ffi"
+	"dep:closure-ffi",
+	"dep:parking_lot"
 ]
 jack = [
 	"dep:jack"
