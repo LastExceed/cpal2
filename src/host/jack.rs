@@ -1,4 +1,3 @@
-use std::time::Duration;
 use anyhow::bail;
 use jack::{AudioIn, AudioOut, ClientOptions, NotificationHandler, Port, PortSpec, ProcessHandler, ProcessScope};
 use tap::Pipe;
@@ -24,23 +23,23 @@ impl traits::Host for Host {
 		Ok(Self)
 	}
 
-	fn devices(&self, filter: Option<Direction>) -> CpalResult<Vec<Self::Device>> {
-		let (client, status) = jack::Client::new("cpal_probe", ClientOptions::default())?;
+	fn devices(&self, _filter: Option<Direction>) -> CpalResult<Vec<Self::Device>> {
+		let (_client, _status) = jack::Client::new("cpal_probe", ClientOptions::default())?;
 		
 		todo!()
 	}
 
-	fn default_device(&self, direction: Direction) -> CpalResult<Self::Device> {
+	fn default_device(&self, _direction: Direction) -> CpalResult<Self::Device> {
 		todo!()
 	}
 
 	fn create_client_raw(
 		&self,
-		device  : Option<Self::Device>,
+		_device : Option<Self::Device>,
 		topology: Topology,
-		config  : StreamConfig,
+		_config : StreamConfig,
 		data_cb : impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
-		error_cb: impl FnMut(CpalError) + Send + 'static
+		_error_cb: impl FnMut(CpalError) + Send + 'static
 	) -> CpalResult<Self::Stream> {
 		let (jack_client, _status) = jack::Client::new(todo2("stream_name"), ClientOptions::default())?;
 		
@@ -53,6 +52,8 @@ impl traits::Host for Host {
 		let output_ports = register_ports::<AudioOut>(&jack_client, out, "out")?;
 		
 		let async_client = jack_client.activate_async(CpalNotificationHandler, CpalProcessHandler::new(data_cb, input_ports, output_ports))?;
+		
+		// todo: connect
 		
 		Ok(Stream(async_client))
 	}
@@ -95,6 +96,7 @@ impl traits::Device for Device {
 	}
 }
 
+#[expect(dead_code, reason = "todo")]
 pub struct Stream(jack::AsyncClient<CpalNotificationHandler, CpalProcessHandler>);
 
 impl traits::Stream for Stream {
