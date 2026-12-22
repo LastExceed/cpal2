@@ -4,7 +4,7 @@ use std::num::NonZeroU16;
 use anyhow::{anyhow, bail};
 use pollster::FutureExt;
 use pulseaudio::protocol::sample_spec::MAX_CHANNELS;
-use pulseaudio::{AsPlaybackSource, PlaybackStream, RecordStream};
+use pulseaudio::{AsPlaybackSource, Client, PlaybackStream, RecordStream};
 use pulseaudio::protocol::stream::StreamFlags;
 use pulseaudio::protocol::{DEFAULT_SINK, DEFAULT_SOURCE, PlaybackStreamParams, RecordStreamParams, SampleSpec, SinkInfo, SourceInfo};
 use tap::Pipe;
@@ -32,7 +32,7 @@ const SUPPORTED_FORMATS: [CpalFormat; 13] = [
 	CpalFormat::PCM_BE_I24_IN_32_LOW
 ];
 
-pub struct Host(pulseaudio::Client);
+pub struct Host(Client);
 
 impl traits::Host for Host {
 	type Device = Device;
@@ -40,10 +40,10 @@ impl traits::Host for Host {
 
 
 	fn new() -> CpalResult<Self> {
-		"cpal_probe"
+		"cpal"
 			.parse::<CString>()
 			.unwrap() // infallible
-			.pipe(pulseaudio::Client::from_env)?
+			.pipe(Client::from_env)?
 			.pipe(Self)
 			.pipe(Ok)
 	}
@@ -100,8 +100,6 @@ impl traits::Host for Host {
 		mut data_cb: impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
 		_error_cb  : impl FnMut(CpalError) + Send + 'static
 	) -> CpalResult<Self::Stream> {
-		let name: CString = "cpal_pa_client".parse().unwrap();
-		let pa_client = pulseaudio::Client::from_env(name).unwrap();
 
 		let (is_input, flow_config) = match topology {
 			Topology { input: Some(_)     , output: Some(_)      } => bail!("PulseAudio is not duplex capable"),
@@ -140,7 +138,7 @@ impl traits::Host for Host {
 				data_cb(&[buf], &mut [], todo2("cbi"));
 			};
 
-			pa_client
+			self.0
 				.create_record_stream(params, callback)
 				.block_on()?
 				.pipe(Stream::Record)
@@ -163,7 +161,7 @@ impl traits::Host for Host {
 				buf.len()
 			};
 
-			pa_client
+			self.0
 				.create_playback_stream(params, callback.as_playback_source())
 				.block_on()?
 				.pipe(Stream::Playback)
@@ -261,7 +259,7 @@ impl TryFrom<PulseFormat> for CpalFormat {
 	        PulseFormat::S24Be     => Self::PCM_BE_I24_PACKED   ,
 	        PulseFormat::S24In32Le => Self::PCM_LE_I24_IN_32_LOW,
 	        PulseFormat::S24In32Be => Self::PCM_BE_I24_IN_32_LOW,
-			PulseFormat::Invalid   => todo!()
+			PulseFormat::Invalid   => bail!("invalid format")
         }.pipe(Ok)
 	}
 }
