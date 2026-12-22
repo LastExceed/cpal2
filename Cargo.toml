@@ -11,6 +11,9 @@ asio = [
 jack = [
 	"dep:jack"
 ]
+pipewire = [
+	"dep:pipewire"
+]
 pulseaudio = [
 	"dep:pollster",
 	"dep:pulseaudio"
@@ -43,6 +46,7 @@ jack                  = { version = "0.14.0" , optional = true }
 parking_lot           = { version = "0.13.0" , optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+pipewire              = { version = "0.10.1" , optional = true }
 pollster              = { version = "1.0.3"  , optional = true }
 pulseaudio            = { version = "0.3.2"  , optional = true }
 
