@@ -9,16 +9,16 @@ use crate::sample::{Format, Pcm};
 use crate::traits::Host;
 
 pub trait HostExt: Host {
-	fn create_client<Cap: for<'raw> Capture<'raw>, Ren: for<'raw> Render<'raw>>(
+	fn create_client<Cap: for<'raw> Input<'raw>, Ren: for<'raw> Output<'raw>>(
 		&mut self,
 		peer       : Option<Self::Device>,
-        config     : ClientConfig,
+        config     : StreamConfig,
         mut data_cb: impl FnMut(Cap, Ren, &CallbackInfo) + Send + 'static,
         error_cb   : impl FnMut(CpalError) + Send + 'static
-	) -> CpalResult<Self::Client> {
+	) -> CpalResult<Self::Stream> {
 		self.create_client_raw(
 			peer,
-			Topology { capture: Cap::ENDPOINT_CONFIG, render: Ren::ENDPOINT_CONFIG },
+			Topology { input: Cap::FLOW_CONFIG, output: Ren::FLOW_CONFIG },
 			config,
 			move |cap_raw, ren_raw, cbi| data_cb(Cap::from_raw(cap_raw), Ren::from_raw(ren_raw), cbi),
 			error_cb
@@ -28,41 +28,41 @@ pub trait HostExt: Host {
 
 impl<H: Host> HostExt for H {}
 
-pub trait Capture<'raw> {
-	const ENDPOINT_CONFIG: Option<EndpointConfig>;
+pub trait Input<'raw> {
+	const FLOW_CONFIG: Option<FlowConfig>;
     fn from_raw(raw: &'raw [&[u8]]) -> Self;
 }
 
-// no capture
-impl<'raw> Capture<'raw> for () {
-	const ENDPOINT_CONFIG: Option<EndpointConfig> = None;
+// no input
+impl<'raw> Input<'raw> for () {
+	const FLOW_CONFIG: Option<FlowConfig> = None;
 	fn from_raw(_raw: &'raw [&[u8]]) -> Self {}
 }
 
-// mono capture (optional, just for better ergonomics)
-impl<'raw, S: PcmSample> Capture<'raw> for &'raw [S] {
-	const ENDPOINT_CONFIG: Option<EndpointConfig> = EndpointConfig::new(1, Format::Pcm(S::PCM), DataLayout::Interleaved);
+// mono input (optional, just for better ergonomics)
+impl<'raw, S: PcmSample> Input<'raw> for &'raw [S] {
+	const FLOW_CONFIG: Option<FlowConfig> = FlowConfig::new(1, Format::Pcm(S::PCM), DataLayout::Interleaved);
 
 	fn from_raw(raw: &'raw [&[u8]]) -> Self {
 		bytemuck::cast_slice(raw[0])
 	}
 }
 
-// interleaved capture
-impl<'raw, S: PcmSample, const CHANNELS: usize> Capture<'raw> for &'raw [[S; CHANNELS]]
+// interleaved input
+impl<'raw, S: PcmSample, const CHANNELS: usize> Input<'raw> for &'raw [[S; CHANNELS]]
 where
 	[S; CHANNELS]: Pod
 {
-	const ENDPOINT_CONFIG: Option<EndpointConfig> = EndpointConfig::new(CHANNELS, Format::Pcm(S::PCM), DataLayout::Interleaved);
+	const FLOW_CONFIG: Option<FlowConfig> = FlowConfig::new(CHANNELS, Format::Pcm(S::PCM), DataLayout::Interleaved);
 	
     fn from_raw(raw: &'raw [&[u8]]) -> Self {
 		bytemuck::cast_slice(raw[0])
 	}
 }
 
-// planar capture
-impl<'raw, S: PcmSample, const CHANNELS: usize> Capture<'raw> for [&'raw [S]; CHANNELS] {
-	const ENDPOINT_CONFIG: Option<EndpointConfig> = EndpointConfig::new(CHANNELS, Format::Pcm(S::PCM), DataLayout::Planar);
+// planar input
+impl<'raw, S: PcmSample, const CHANNELS: usize> Input<'raw> for [&'raw [S]; CHANNELS] {
+	const FLOW_CONFIG: Option<FlowConfig> = FlowConfig::new(CHANNELS, Format::Pcm(S::PCM), DataLayout::Planar);
 	
     fn from_raw(raw: &'raw [&[u8]]) -> Self {
 		array::from_fn(|i| bytemuck::cast_slice(raw[i]))
@@ -73,41 +73,41 @@ impl<'raw, S: PcmSample, const CHANNELS: usize> Capture<'raw> for [&'raw [S]; CH
 // we unfortunately have to do everything twice. The below is an almost exact copy-paste of the above,
 // except that all references are `&mut T` instead of `&T` (and the trait name is different of course).
 
-pub trait Render<'raw> {
-	const ENDPOINT_CONFIG: Option<EndpointConfig>;
+pub trait Output<'raw> {
+	const FLOW_CONFIG: Option<FlowConfig>;
     fn from_raw(raw: &'raw mut [&mut [u8]]) -> Self;
 }
 
-// no render
-impl<'raw> Render<'raw> for () {
-	const ENDPOINT_CONFIG: Option<EndpointConfig> = None;
+// no output
+impl<'raw> Output<'raw> for () {
+	const FLOW_CONFIG: Option<FlowConfig> = None;
 	fn from_raw(_raw: &'raw mut [&mut[u8]]) -> Self {}
 }
 
-// mono render (optional, just for better ergonomics)
-impl<'raw, S: PcmSample> Render<'raw> for &'raw mut [S] {
-	const ENDPOINT_CONFIG: Option<EndpointConfig> = EndpointConfig::new(1, Format::Pcm(S::PCM), DataLayout::Interleaved);
+// mono output (optional, just for better ergonomics)
+impl<'raw, S: PcmSample> Output<'raw> for &'raw mut [S] {
+	const FLOW_CONFIG: Option<FlowConfig> = FlowConfig::new(1, Format::Pcm(S::PCM), DataLayout::Interleaved);
 
 	fn from_raw(raw: &'raw mut [&mut [u8]]) -> Self {
 		bytemuck::cast_slice_mut(raw[0])
 	}
 }
 
-// interleaved render
-impl<'raw, S: PcmSample, const CHANNELS: usize> Render<'raw> for &'raw mut [[S; CHANNELS]]
+// interleaved output
+impl<'raw, S: PcmSample, const CHANNELS: usize> Output<'raw> for &'raw mut [[S; CHANNELS]]
 where
 	[S; CHANNELS]: Pod
 {
-	const ENDPOINT_CONFIG: Option<EndpointConfig> = EndpointConfig::new(CHANNELS, Format::Pcm(S::PCM), DataLayout::Interleaved);
+	const FLOW_CONFIG: Option<FlowConfig> = FlowConfig::new(CHANNELS, Format::Pcm(S::PCM), DataLayout::Interleaved);
 	
     fn from_raw(raw: &'raw mut [&mut [u8]]) -> Self {
 		bytemuck::cast_slice_mut(raw[0])
 	}
 }
 
-// planar render
-impl<'raw, S: PcmSample, const CHANNELS: usize> Render<'raw> for [&'raw mut [S]; CHANNELS] {
-	const ENDPOINT_CONFIG: Option<EndpointConfig> = EndpointConfig::new(CHANNELS, Format::Pcm(S::PCM), DataLayout::Planar);
+// planar output
+impl<'raw, S: PcmSample, const CHANNELS: usize> Output<'raw> for [&'raw mut [S]; CHANNELS] {
+	const FLOW_CONFIG: Option<FlowConfig> = FlowConfig::new(CHANNELS, Format::Pcm(S::PCM), DataLayout::Planar);
 	
     fn from_raw(raw: &'raw mut [&mut [u8]]) -> Self {
 		// array::from_fn(|i| bytemuck::cast_slice_mut(raw[i]))

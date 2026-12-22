@@ -8,7 +8,7 @@ use crate::{FrameCount, SampleRate, sample};
 use super::DataLayout;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ClientSpec {
+pub struct StreamSpec {
     pub sample_rate: SampleRateSpec,
     pub chunk_size : Option<ChunkSizeSpec>
     // buffer_depth : ???,
@@ -39,12 +39,12 @@ pub enum Stride {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TopologySpec {
-    pub capture: Option<EndpointSpec>,
-    pub render : Option<EndpointSpec>
+    pub input : Option<FlowSpec>,
+    pub output: Option<FlowSpec>
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
-pub struct EndpointSpec {
+pub struct FlowSpec {
     pub sample_formats: Vec<sample::Format>,
     pub multi_channel : Option<MultiChannelSpec>
 }

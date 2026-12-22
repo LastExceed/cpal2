@@ -10,8 +10,8 @@ use pulseaudio::protocol::{DEFAULT_SINK, DEFAULT_SOURCE, PlaybackStreamParams, R
 use tap::Pipe;
 
 use crate::config::DataLayout::Interleaved;
-use crate::config::spec::{EndpointSpec, MultiChannelSpec, TopologySpec};
-use crate::config::{ClientConfig, Topology};
+use crate::config::spec::{FlowSpec, MultiChannelSpec, TopologySpec};
+use crate::config::{StreamConfig, Topology};
 use crate::{CallbackInfo, CpalError, CpalResult, Direction, StreamInstant, todo2, traits};
 use pulseaudio::protocol::SampleFormat as PulseFormat;
 use crate::sample::Format as CpalFormat;
@@ -36,7 +36,7 @@ pub struct Host(pulseaudio::Client);
 
 impl traits::Host for Host {
 	type Device = Device;
-	type Client = Client;
+	type Stream = Stream;
 
 
 	fn new() -> CpalResult<Self> {
@@ -55,7 +55,7 @@ impl traits::Host for Host {
 
 		let mut devices = vec![];
 
-		if matches!(filter, None | Some(Direction::Capture)) {
+		if matches!(filter, None | Some(Direction::Input)) {
 			self.0
 				.list_sources()
 				.block_on()?
@@ -64,7 +64,7 @@ impl traits::Host for Host {
 				.pipe(|sources| devices.extend(sources));
 		}
 
-		if matches!(filter, None | Some(Direction::Render)) {
+		if matches!(filter, None | Some(Direction::Output)) {
 			self.0
 				.list_sinks()
 				.block_on()?
@@ -78,12 +78,12 @@ impl traits::Host for Host {
 
 	fn default_device(&self, direction: Direction) -> CpalResult<Self::Device> {
 		match direction {
-		    Direction::Capture => self.0
+		    Direction::Input => self.0
 				.source_info_by_name(DEFAULT_SOURCE.to_owned())
 				.block_on()?
 				.pipe(Device::Source)
 				.pipe(Ok),
-		    Direction::Render => self.0
+		    Direction::Output => self.0
 				.sink_info_by_name(DEFAULT_SINK.to_owned())
 				.block_on()?
 				.pipe(Device::Sink)
@@ -96,23 +96,23 @@ impl traits::Host for Host {
 		&self,
 		device     : Option<Self::Device>,
 		topology   : Topology,
-		config     : ClientConfig,
+		config     : StreamConfig,
 		mut data_cb: impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
 		_error_cb  : impl FnMut(CpalError) + Send + 'static
-	) -> CpalResult<Self::Client> {
+	) -> CpalResult<Self::Stream> {
 		let name: CString = "cpal_pa_client".parse().unwrap();
 		let pa_client = pulseaudio::Client::from_env(name).unwrap();
 
-		let (is_capture, endpoint_config) = match topology {
-			Topology { capture: Some(_)     , render: Some(_)      } => bail!("PulseAudio is not duplex capable"),
-			Topology { capture: Some(ep_cfg), render: None         } => (true, ep_cfg),
-			Topology { capture: None        , render: Some(render) } => (false, render),
-			Topology { capture: None        , render: None         } => bail!("PulseAudio does not support phantom streams")
+		let (is_input, flow_config) = match topology {
+			Topology { input: Some(_)     , output: Some(_)      } => bail!("PulseAudio is not duplex capable"),
+			Topology { input: Some(ep_cfg), output: None         } => (true, ep_cfg),
+			Topology { input: None        , output: Some(output) } => (false, output),
+			Topology { input: None        , output: None         } => bail!("PulseAudio does not support phantom streams")
 		};
 
 		let sample_spec = SampleSpec {
-		    format: endpoint_config.sample_format.into(),
-		    channels: endpoint_config.channel_count().get() as _,
+		    format: flow_config.sample_format.into(),
+		    channels: flow_config.channel_count().get() as _,
 		    sample_rate: config.sample_rate.ok_or(anyhow!("PulseAudio does not support implicit sample rate"))? as _,
 		};
 		let channel_map = todo2("channel map");
@@ -122,7 +122,7 @@ impl traits::Host for Host {
 		      ..Default::default()
 		  };
 
-		if is_capture {
+		if is_input {
 			let params = RecordStreamParams {
 			    sample_spec,
 			    channel_map,
@@ -143,7 +143,7 @@ impl traits::Host for Host {
 			pa_client
 				.create_record_stream(params, callback)
 				.block_on()?
-				.pipe(Client::Record)
+				.pipe(Stream::Record)
 		} else {
 			let params = PlaybackStreamParams {
 			    sample_spec,
@@ -166,7 +166,7 @@ impl traits::Host for Host {
 			pa_client
 				.create_playback_stream(params, callback.as_playback_source())
 				.block_on()?
-				.pipe(Client::Playback)
+				.pipe(Stream::Playback)
 		}.pipe(Ok)
 	}
 }
@@ -178,7 +178,7 @@ pub enum Device {
 
 impl traits::Device for Device {
 	fn topology(&self) -> CpalResult<TopologySpec> {		
-		let endpoint_config = EndpointSpec {
+		let flow_config = FlowSpec {
 			sample_formats: SUPPORTED_FORMATS.into(),
 			multi_channel : Some(MultiChannelSpec {
 				additional_channels: NonZeroU16::new(MAX_CHANNELS as u16 - 1).unwrap(),
@@ -187,22 +187,22 @@ impl traits::Device for Device {
 		};
 		
 		match self {
-			Self::Source(_) => TopologySpec { capture: Some(endpoint_config), render: None },
-			Self::Sink(_)   => TopologySpec { capture: None, render: Some(endpoint_config) }
+			Self::Source(_) => TopologySpec { input: Some(flow_config), output: None },
+			Self::Sink(_)   => TopologySpec { input: None, output: Some(flow_config) }
 		}.pipe(Ok)
 	}
 }
 
-pub enum Client {
+pub enum Stream {
 	Record(RecordStream),
 	Playback(PlaybackStream)
 }
 
-impl traits::Client for Client {
+impl traits::Stream for Stream {
 	fn start(&mut self) -> CpalResult<()> {
 		match self {
-		    Client::Record  (  record_stream) =>   record_stream.uncork().block_on()?,
-		    Client::Playback(playback_stream) => playback_stream.uncork().block_on()?,
+		    Stream::Record  (  record_stream) =>   record_stream.uncork().block_on()?,
+		    Stream::Playback(playback_stream) => playback_stream.uncork().block_on()?,
 		}
 		
 		Ok(())
@@ -210,8 +210,8 @@ impl traits::Client for Client {
 
 	fn stop(&mut self) -> CpalResult<()> {
 		match self {
-		    Client::Record  (  record_stream) =>   record_stream.cork().block_on()?,
-		    Client::Playback(playback_stream) => playback_stream.cork().block_on()?,
+		    Stream::Record  (  record_stream) =>   record_stream.cork().block_on()?,
+		    Stream::Playback(playback_stream) => playback_stream.cork().block_on()?,
 		}
 		
 		Ok(())

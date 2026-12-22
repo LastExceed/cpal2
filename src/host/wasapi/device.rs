@@ -48,7 +48,7 @@ pub fn extra_properties() -> IIterable<HSTRING> {
 pub fn all_in_direction(direction: Direction, extra_props: &IIterable<HSTRING>) -> Result<impl Iterator<Item = Device>, WindowsError> {
     let fn_get_selector = match direction {
         Direction::Capture => MediaDevice::GetAudioCaptureSelector,
-        Direction::Render => MediaDevice::GetAudioRenderSelector
+        Direction::Render  => MediaDevice::GetAudioRenderSelector
     };
 
     DeviceInformation

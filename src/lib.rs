@@ -13,7 +13,7 @@ fn todo2<T>(_s: &str) -> T {
 // 	todo!()
 // }
 
-use crate::config::{ClientConfig, Topology};
+use crate::config::{StreamConfig, Topology};
 
 pub type ChannelCount = usize;
 pub type SampleRate   = usize;
@@ -27,8 +27,8 @@ pub struct StreamInstant; // todo
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Direction {
-	Capture,
-	Render,
+	Input,
+	Output,
 	Duplex
 }
 

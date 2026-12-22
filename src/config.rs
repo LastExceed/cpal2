@@ -9,7 +9,7 @@ use crate::{FrameCount, SampleRate, sample};
 pub mod spec;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct ClientConfig {
+pub struct StreamConfig {
 	pub sample_rate : Option<SampleRate>,
 	pub chunk_size  : Option<FrameCount>,
 	// pub buffer_depth: Option<???>,
@@ -22,27 +22,27 @@ pub struct ClientConfig {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Topology {
-	pub capture: Option<EndpointConfig>,
-	pub render : Option<EndpointConfig>
+	pub input : Option<FlowConfig>,
+	pub output: Option<FlowConfig>
 }
 
 impl Topology {
 	#[must_use]
 	pub fn channel_counts(&self) -> (usize, usize) {
-		let cap = self.capture.as_ref().map_or(0, |ep| ep.channel_count().get() as usize);
-		let ren = self.render .as_ref().map_or(0, |ep| ep.channel_count().get() as usize);
+		let in_ = self.input .as_ref().map_or(0, |ep| ep.channel_count().get() as usize);
+		let out = self.output.as_ref().map_or(0, |ep| ep.channel_count().get() as usize);
 		
-		(cap, ren)
+		(in_, out)
 	}
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct EndpointConfig {
+pub struct FlowConfig {
 	pub sample_format: sample::Format,
 	pub multi_channel: Option<MultiChannelConfig>,
 }
 
-impl EndpointConfig {
+impl FlowConfig {
 	#[must_use]
 	pub const fn new(channels: usize, sample_format: sample::Format, data_layout: DataLayout) -> Option<Self> {
 		// `bool::then_some()` is not yet stable as a const fn :(

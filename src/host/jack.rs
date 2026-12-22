@@ -4,7 +4,7 @@ use jack::{AudioIn, AudioOut, ClientOptions, NotificationHandler, Port, PortSpec
 use tap::Pipe;
 
 use crate::config::spec::TopologySpec;
-use crate::config::{ClientConfig, DataLayout, EndpointConfig, Topology};
+use crate::config::{StreamConfig, DataLayout, FlowConfig, Topology};
 use crate::sample::Format;
 use crate::utils::PreAlloc;
 use crate::{CallbackInfo, CpalError, CpalResult, Direction, StreamInstant, data_cb_type, todo2, traits};
@@ -17,7 +17,7 @@ pub struct Host;
 
 impl traits::Host for Host {
 	type Device = Device;
-	type Client = Client;
+	type Stream = Stream;
 
 
 	fn new() -> CpalResult<Self> {
@@ -38,28 +38,28 @@ impl traits::Host for Host {
 		&self,
 		device  : Option<Self::Device>,
 		topology: Topology,
-		config  : ClientConfig,
+		config  : StreamConfig,
 		data_cb : impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
 		error_cb: impl FnMut(CpalError) + Send + 'static
-	) -> CpalResult<Self::Client> {
-		let (jack_client, _status) = jack::Client::new(todo2("client_name"), ClientOptions::default())?;
+	) -> CpalResult<Self::Stream> {
+		let (jack_client, _status) = jack::Client::new(todo2("stream_name"), ClientOptions::default())?;
 		
-		validate_endpoint_config(topology.capture)?;
-		validate_endpoint_config(topology.render )?;
+		validate_flow_config(topology.input )?;
+		validate_flow_config(topology.output)?;
 		
-		let (cap, ren) = topology.channel_counts();
+		let (in_, out) = topology.channel_counts();
 		
-		let capture_ports = register_ports::<AudioIn >(&jack_client, cap, "in" )?;
-		let  render_ports = register_ports::<AudioOut>(&jack_client, ren, "out")?;
+		let input_ports  = register_ports::<AudioIn >(&jack_client, in_, "in" )?;
+		let output_ports = register_ports::<AudioOut>(&jack_client, out, "out")?;
 		
-		let async_client = jack_client.activate_async(CpalNotificationHandler, CpalProcessHandler::new(data_cb, capture_ports, render_ports))?;
+		let async_client = jack_client.activate_async(CpalNotificationHandler, CpalProcessHandler::new(data_cb, input_ports, output_ports))?;
 		
-		Ok(Client(async_client))
+		Ok(Stream(async_client))
 	}
 }
 
-fn validate_endpoint_config(endpoint_config: Option<EndpointConfig>) -> CpalResult<()> {
-	let Some(ep) = endpoint_config else {
+fn validate_flow_config(flow_config: Option<FlowConfig>) -> CpalResult<()> {
+	let Some(ep) = flow_config else {
 		return Ok(());
 	};
 	
@@ -95,9 +95,9 @@ impl traits::Device for Device {
 	}
 }
 
-pub struct Client(jack::AsyncClient<CpalNotificationHandler, CpalProcessHandler>);
+pub struct Stream(jack::AsyncClient<CpalNotificationHandler, CpalProcessHandler>);
 
-impl traits::Client for Client {
+impl traits::Stream for Stream {
 	fn start(&mut self) -> CpalResult<()> {
 		todo!()
 	}
@@ -157,32 +157,32 @@ impl NotificationHandler for CpalNotificationHandler {
 
 struct CpalProcessHandler {
 	data_callback: Box<dyn FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static>,
-	capture_alloc: PreAlloc,
-	render_alloc : PreAlloc,
-	capture_ports: Vec<Port<AudioIn>>,
-	render_ports : Vec<Port<AudioOut>>
+	input_alloc  : PreAlloc,
+	output_alloc : PreAlloc,
+	input_ports  : Vec<Port<AudioIn>>,
+	output_ports : Vec<Port<AudioOut>>
 }
 
 impl CpalProcessHandler {
-	fn new(data_callback: data_cb_type!(), capture_ports: Vec<Port<AudioIn>>, render_ports: Vec<Port<AudioOut>>) -> Self {
+	fn new(data_callback: data_cb_type!(), input_ports: Vec<Port<AudioIn>>, output_ports: Vec<Port<AudioOut>>) -> Self {
 		CpalProcessHandler {
 			data_callback: Box::new(data_callback),
-			capture_alloc: PreAlloc::new(capture_ports.len()),
-			render_alloc : PreAlloc::new(render_ports.len()),
-			capture_ports,
-			render_ports
+			input_alloc: PreAlloc::new(input_ports.len()),
+			output_alloc : PreAlloc::new(output_ports.len()),
+			input_ports,
+			output_ports
 		}
 	}
 }
 
 impl ProcessHandler for CpalProcessHandler {
 	fn process(&mut self, _: &jack::Client, scope: &ProcessScope) -> jack::Control {
-		let mut capture_slices = Vec::with_capacity_in(self.capture_ports.len(), &self.capture_alloc);
-		let mut  render_slices = Vec::with_capacity_in(self. render_ports.len(), &self.render_alloc);
-		capture_slices.extend(self.capture_ports.iter    ().map(|port| port.as_slice    (scope).pipe(bytemuck::cast_slice    )));
-		render_slices .extend(self. render_ports.iter_mut().map(|port| port.as_mut_slice(scope).pipe(bytemuck::cast_slice_mut)));
+		let mut input_slices  = Vec::with_capacity_in(self.input_ports .len(), &self.input_alloc);
+		let mut output_slices = Vec::with_capacity_in(self.output_ports.len(), &self.output_alloc);
+		input_slices .extend(self.input_ports .iter    ().map(|port| port.as_slice    (scope).pipe(bytemuck::cast_slice    )));
+		output_slices.extend(self.output_ports.iter_mut().map(|port| port.as_mut_slice(scope).pipe(bytemuck::cast_slice_mut)));
 		
-		(self.data_callback)(&capture_slices[..], &mut render_slices[..], todo2("cbi"));
+		(self.data_callback)(&input_slices[..], &mut output_slices[..], todo2("cbi"));
 		jack::Control::Continue
 	}
 }

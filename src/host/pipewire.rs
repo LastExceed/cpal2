@@ -1,12 +1,12 @@
 use crate::config::spec::TopologySpec;
-use crate::config::{ClientConfig, Topology};
+use crate::config::{StreamConfig, Topology};
 use crate::{CallbackInfo, CpalError, CpalResult, Direction, StreamInstant, traits};
 
 pub struct Host;
 
 impl traits::Host for Host {
 	type Device = Device;
-	type Client = Client;
+	type Stream = Stream;
 
 
 	fn new() -> CpalResult<Self> {
@@ -25,10 +25,10 @@ impl traits::Host for Host {
 		&self,
 		_device  : Option<Self::Device>,
 		_topology: Topology,
-		_config  : ClientConfig,
+		_config  : StreamConfig,
 		_data_cb : impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
 		_error_cb: impl FnMut(CpalError) + Send + 'static
-	) -> CpalResult<Self::Client> {
+	) -> CpalResult<Self::Stream> {
 		todo!()
 	}
 }
@@ -43,11 +43,11 @@ impl traits::Device for Device {
 	}
 }
 
-pub struct Client {
+pub struct Stream {
 	
 }
 
-impl traits::Client for Client {
+impl traits::Stream for Stream {
 	fn start(&mut self) -> CpalResult<()> {
 		todo!()
 	}

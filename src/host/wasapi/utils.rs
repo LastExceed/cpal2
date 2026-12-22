@@ -1,5 +1,5 @@
 use crate::config::DataLayout::Planar;
-use crate::config::EndpointConfig;
+use crate::config::FlowConfig;
 use crate::sample::{Bits, Format, MultiByte, Pcm};
 use crate::{CpalError, Direction as CpalDirection, SampleRate};
 use std::mem::MaybeUninit;
@@ -20,8 +20,8 @@ pub type WasapiRsError = wasapi::WasapiError;
 impl From<WasapiDirection> for CpalDirection {
     fn from(value: WasapiDirection) -> Self {
         match value {
-            WasapiDirection::Capture => Self::Capture,
-            WasapiDirection::Render  => Self::Render
+            WasapiDirection::Capture => Self::Input,
+            WasapiDirection::Render  => Self::Output
         }
     }
 }
@@ -31,9 +31,9 @@ impl TryFrom<CpalDirection> for WasapiDirection {
 
     fn try_from(value: CpalDirection) -> Result<Self, Self::Error> {
         match value {
-            CpalDirection::Capture => Ok(Self::Capture),
-            CpalDirection::Render  => Ok(Self::Render),
-            CpalDirection::Duplex  => Err(anyhow!("WASAPI is not duplex capable")),
+            CpalDirection::Input  => Ok(Self::Capture),
+            CpalDirection::Output => Ok(Self::Render),
+            CpalDirection::Duplex => Err(anyhow!("WASAPI is not duplex capable")),
         }
     }
 }
@@ -59,17 +59,17 @@ impl<T> DerefMut for SendSync<T> {
     }
 }
 
-pub fn create_waveformat(endpoint_config: EndpointConfig, sample_rate: SampleRate) -> Result<WaveFormat, CpalError> {
-    if endpoint_config.data_layout() == Some(Planar) {
+pub fn create_waveformat(flow_config: FlowConfig, sample_rate: SampleRate) -> Result<WaveFormat, CpalError> {
+    if flow_config.data_layout() == Some(Planar) {
         bail!("WASAPI does not support planar streams");
     }
     
-    let Format::Pcm(pcm) = endpoint_config.sample_format
+    let Format::Pcm(pcm) = flow_config.sample_format
     else {
         bail!("WASAPI does not support DSD streams");
     };
     
-    let (sample_type, bit_count) = match endpoint_config.sample_format {
+    let (sample_type, bit_count) = match flow_config.sample_format {
         Format::PCM_U8     => (SampleType::Int, None),
         Format::PCM_LE_F32 => (SampleType::Float, None),
         Format::Pcm(Pcm::Linear {
@@ -95,7 +95,7 @@ pub fn create_waveformat(endpoint_config: EndpointConfig, sample_rate: SampleRat
         valid_bits,
         sample_type,
         sample_rate,
-        endpoint_config.channel_count().get() as _,
+        flow_config.channel_count().get() as _,
         None
     )
     .pipe(Ok)

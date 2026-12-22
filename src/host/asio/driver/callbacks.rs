@@ -13,7 +13,7 @@ use std::ptr::{NonNull, slice_from_raw_parts_mut};
 use std::slice;
 use std::sync::Arc;
 use tap::{Conv, Pipe};
-use crate::config::EndpointConfig;
+use crate::config::FlowConfig;
 use crate::*;
 
 /// workaround until `#![feature(type_alias_impl_trait)]` is stabilized
@@ -210,13 +210,13 @@ where
             return;
         }
 
-        let (capture, render) = self
+        let (input, output) = self
             .slices
             .as_mut()
             .expect("BUG! buffer switch callback should not be called before buffers are created")
             .get(side);
         
-        (self.data_cb)(capture, render, todo2("cbi"));
+        (self.data_cb)(input, output, todo2("cbi"));
 
     }
 
@@ -226,8 +226,8 @@ where
 }
 
 pub struct Slices {
-    capture: [Box<[NonNull<[u8]>]>; 2],
-    render : [Box<[NonNull<[u8]>]>; 2]
+    input : [Box<[NonNull<[u8]>]>; 2],
+    output: [Box<[NonNull<[u8]>]>; 2]
 }
 
 unsafe impl Send for Slices {}
@@ -240,22 +240,22 @@ impl Slices {
         chunk_size  : usize,
         topology    : Topology
     ) -> Self {
-		let cap_ptrs = buf_ptrs.by_ref().take(partition_at);
-        // render takes the rest
+		let input_ptrs = buf_ptrs.by_ref().take(partition_at);
+        // let output_ptrs = <the rest>
 
 		Self {
-			capture: arrange_slices(cap_ptrs, chunk_size, topology.capture),
-			render : arrange_slices(buf_ptrs, chunk_size, topology.render)
+			input : arrange_slices(input_ptrs, chunk_size, topology.input),
+			output: arrange_slices(  buf_ptrs, chunk_size, topology.output)
 		}
     }
 
     fn get<'data>(&mut self, side: usize) -> (&[&'data [u8]], &mut [&'data mut [u8]]) {
-        let cap  = &    self.capture[side];        
-        let ren  = &mut self.render [side];        
+        let in_  = &    self.input [side];        
+        let out  = &mut self.output[side];        
         
         (
-            unsafe { slice::from_raw_parts    (cap.as_ptr    ().cast(), cap.len()) },
-            unsafe { slice::from_raw_parts_mut(ren.as_mut_ptr().cast(), ren.len()) }
+            unsafe { slice::from_raw_parts    (in_.as_ptr    ().cast(), in_.len()) },
+            unsafe { slice::from_raw_parts_mut(out.as_mut_ptr().cast(), out.len()) }
         )
     }
 }
@@ -263,11 +263,11 @@ impl Slices {
 fn arrange_slices(
 	buf_ptrs  : impl Iterator<Item = [*mut c_void; 2]>,
 	chunk_size: usize,
-	endpoint  : Option<EndpointConfig>
+	flow      : Option<FlowConfig>
 ) -> [Box<[NonNull<[u8]>]>; 2] {
 	buf_ptrs
 		.map(|dbuf| {
-			let align = endpoint
+			let align = flow
 				.as_ref()
 				.unwrap() // if `buf_ptrs` isn't empty, then neither is this
 				.sample_format

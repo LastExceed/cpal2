@@ -11,8 +11,8 @@ use azo::dto::ChannelId;
 use tap::{Pipe, TryConv};
 
 use crate::config::DataLayout::Planar;
-use crate::config::{ClientConfig, Topology};
-use crate::config::spec::{EndpointSpec, MultiChannelSpec, TopologySpec};
+use crate::config::{StreamConfig, Topology};
+use crate::config::spec::{FlowSpec, MultiChannelSpec, TopologySpec};
 use crate::sample::Format;
 use crate::{CallbackInfo, CpalResult, Direction, StreamInstant, data_cb_type, error_cb_type, traits};
 
@@ -24,7 +24,7 @@ pub struct Host(Arc<driver::Factory>);
 
 impl traits::Host for Host {
 	type Device = Device;
-	type Client = Client;
+	type Stream = Stream;
 
 
 	fn new() -> CpalResult<Self> {
@@ -55,12 +55,12 @@ impl traits::Host for Host {
 		&self,
 		device  : Option<Self::Device>,
 		topology: Topology,
-		config  : ClientConfig,
+		config  : StreamConfig,
 		data_cb : data_cb_type!(),
 		error_cb: error_cb_type!()
-	) -> CpalResult<Self::Client> {
+	) -> CpalResult<Self::Stream> {
 		let driver = device
-			.ok_or(anyhow!("ASIO does not support disconnected clients"))?
+			.ok_or(anyhow!("ASIO does not support disconnected streams"))?
 			.driver()?;
 		
 		// todo: validate topology
@@ -78,20 +78,20 @@ impl traits::Host for Host {
 		
 		let (callbacks, context) = Callbacks::new(data_cb, error_cb);
 		
-		let (cap, ren) = topology.channel_counts();
+		let (in_, out) = topology.channel_counts();
 		
-		let capture_ids = (0..cap).map(|i| ChannelId { index: i as _, input: true  });
-		let render_ids  = (0..ren).map(|i| ChannelId { index: i as _, input: false });
-		let channel_ids = capture_ids.chain(render_ids);
+		let input_ids   = (0..in_).map(|i| ChannelId { index: i as _, input: true  });
+		let output_ids  = (0..out).map(|i| ChannelId { index: i as _, input: false });
+		let channel_ids = input_ids.chain(output_ids);
 		
 		// SAFETY:
         // `Callbacks` is pinned, and kept alive until the buffers got disposed.
-        // (see the `Drop` implementation of `Client`)
+        // (see the `Drop` implementation of `Stream`)
         let buf_ptrs = unsafe { driver.create_buffers(channel_ids, chunk_size as _, callbacks.fn_pointers())? };
 
-		context.lock().set_slices(Slices::new(buf_ptrs, cap, chunk_size, topology));
+		context.lock().set_slices(Slices::new(buf_ptrs, in_, chunk_size, topology));
 		
-		Ok(Client { driver, _callbacks: callbacks })
+		Ok(Stream { driver, _callbacks: callbacks })
 	}
 }
 
@@ -113,12 +113,12 @@ impl traits::Device for Device {
 		
 		let channel_counts = driver.channel_counts()?;
         
-        let get_ep_spec = |channel_count: i32, input: bool| -> CpalResult<Option<EndpointSpec>> {
+        let get_ep_spec = |channel_count: i32, input: bool| -> CpalResult<Option<FlowSpec>> {
 			if channel_count == 0 {
 				return Ok(None);
 			}
 
-			EndpointSpec {
+			FlowSpec {
 				sample_formats: driver
 					.channel_info(ChannelId { input, index: 0 })? // Assume all channels to use the same format since anything else is unrepresentable with cpal's current API
 					.sample_type
@@ -135,20 +135,20 @@ impl traits::Device for Device {
 		};
 
 		TopologySpec {
-			capture: get_ep_spec(channel_counts.in_, true)?,
-			render : get_ep_spec(channel_counts.out, false)?
+			input: get_ep_spec(channel_counts.in_, true)?,
+			output : get_ep_spec(channel_counts.out, false)?
 		}
         .pipe(Ok)
 	}
 }
 
 #[derive(Debug)]
-pub struct Client {
+pub struct Stream {
 	driver    : Arc<FriendlyHandle>,
 	_callbacks: Pin<Box<Callbacks>>
 }
 
-impl traits::Client for Client {
+impl traits::Stream for Stream {
 	fn start(&mut self) -> CpalResult<()> {
 		self.driver.start()
 	}
@@ -162,7 +162,7 @@ impl traits::Client for Client {
 	}
 }
 
-impl Drop for Client {
+impl Drop for Stream {
 	fn drop(&mut self) {
 		_ = self.driver.dispose_buffers();
 	}

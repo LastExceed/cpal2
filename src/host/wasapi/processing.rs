@@ -88,7 +88,7 @@ impl<DataCb: FnMut(&[&[u8]], &mut [&mut [u8]], &crate::CallbackInfo) + Send + 's
     }
 }
 
-/// Shared between the `Client` struct and the processing thread
+/// Shared between the `Stream` struct and the processing thread
 pub struct Shared {
     pub audio_clock : AudioClock,
     pub audio_client: AudioClient,
@@ -107,8 +107,8 @@ pub enum StreamState {
     Exit
 }
 
-pub fn capture(
-    _audio_client : &AudioClient, // only here to match the function signature of [`render`]
+pub fn input(
+    _audio_client : &AudioClient, // only here to match the function signature of [`output`]
     capture_client: &AudioCaptureClient,
     scratch       : &mut ScratchBuffer,
     data_callback : &mut data_cb_type!()
@@ -125,7 +125,7 @@ pub fn capture(
     Ok(())
 }
 
-pub fn render(
+pub fn output(
     audio_client : &AudioClient,
     render_client: &AudioRenderClient,
     scratch      : &mut ScratchBuffer,

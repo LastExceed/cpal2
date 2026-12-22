@@ -15,8 +15,8 @@ use wasapi::{AudioClient, Direction as WasapiDirection};
 use windows_core::EventRevoker;
 
 use crate::config::DataLayout::Interleaved;
-use crate::config::{ClientConfig, Topology};
-use crate::config::spec::{EndpointSpec, MultiChannelSpec, TopologySpec};
+use crate::config::{StreamConfig, Topology};
+use crate::config::spec::{FlowSpec, MultiChannelSpec, TopologySpec};
 use crate::sample::Format;
 use crate::{CpalError, CpalResult, Direction as CpalDirection, StreamInstant, error_cb_type, todo2, traits};
 
@@ -40,7 +40,7 @@ const SUPPORTED_FORMATS: [Format; 6] = [
 pub struct Host;
 
 impl traits::Host for Host {
-    type Client = Client;
+    type Stream = Stream;
     type Device = Device;
 
     fn new() -> CpalResult<Self> {
@@ -56,11 +56,11 @@ impl traits::Host for Host {
         
         let extra_props = device::extra_properties();
         
-        if matches!(filter, None | Some(CpalDirection::Capture)) {
+        if matches!(filter, None | Some(CpalDirection::Input)) {
             devices.extend(device::all_in_direction(WasapiDirection::Capture, &extra_props)?);
         }
         
-        if matches!(filter, None | Some(CpalDirection::Render)) {
+        if matches!(filter, None | Some(CpalDirection::Output)) {
             devices.extend(device::all_in_direction(WasapiDirection::Render, &extra_props)?);
         }
 
@@ -84,25 +84,25 @@ impl traits::Host for Host {
         &self,
         device  : Option<Self::Device>,
         topology: Topology,
-        config  : ClientConfig,
+        config  : StreamConfig,
         data_cb : impl FnMut(&[&[u8]], &mut [&mut [u8]], &crate::CallbackInfo) + Send + 'static,
         error_cb: impl FnMut(CpalError) + Send + 'static
-    ) -> CpalResult<Self::Client> {
+    ) -> CpalResult<Self::Stream> {
         let Some(device) = device
         else {
-            bail!("WASAPI does not support disconnected clients");
+            bail!("WASAPI does not support disconnected streams");
         };
         
-        let (endpoint_config, direction) = match topology {
-            Topology { capture: Some(_)     , render: Some(_)      } => bail!("WASAPI does not support duplex clients"),
-            Topology { capture: None        , render: None         } => bail!("WASAPI does not support phantom streams"),
-            Topology { capture: Some(cap_ep), render: None         } => (cap_ep, WasapiDirection::Capture),
-            Topology { capture: None        , render: Some(ren_ep) } => (ren_ep, WasapiDirection::Render)
+        let (flow_config, direction) = match topology {
+            Topology { input: Some(_)  , output: Some(_)   } => bail!("WASAPI does not support duplex streams"),
+            Topology { input: None     , output: None      } => bail!("WASAPI does not support phantom streams"),
+            Topology { input: Some(in_), output: None      } => (in_, WasapiDirection::Capture),
+            Topology { input: None     , output: Some(out) } => (out, WasapiDirection::Render)
         };
 
         let mut audio_client = device.activate(config.build_timeout)?;
         
-        let waveformat = create_waveformat(endpoint_config, config.sample_rate.unwrap_or(todo2("default SR")))?;
+        let waveformat = create_waveformat(flow_config, config.sample_rate.unwrap_or(todo2("default SR")))?;
         audio_client.initialize_client(&waveformat, direction, wasapi::StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: 0 }, None)?;
         
         let error_cb = error_cb.pipe(Mutex::new).pipe(Arc::new);
@@ -129,12 +129,12 @@ impl traits::Host for Host {
         let shared = Arc::clone(&processing_context.shared);
         
         match direction {
-            WasapiDirection::Capture => processing::spawn_thread(AudioClient::get_audiocaptureclient, processing::capture, processing_context, error_cb)?,
-            WasapiDirection::Render  => processing::spawn_thread(AudioClient::get_audiorenderclient , processing::render , processing_context, error_cb)?
+            WasapiDirection::Capture => processing::spawn_thread(AudioClient::get_audiocaptureclient, processing::input, processing_context, error_cb)?,
+            WasapiDirection::Render  => processing::spawn_thread(AudioClient::get_audiorenderclient , processing::output , processing_context, error_cb)?
         }
         
         shared
-            .pipe(Client)
+            .pipe(Stream)
             .pipe(Ok)
     }
 }
@@ -175,7 +175,7 @@ impl Device {
 
 impl traits::Device for Device {
     fn topology(&self) -> CpalResult<TopologySpec> {
-        let ep_cfg = EndpointSpec {
+        let ep_cfg = FlowSpec {
             sample_formats: SUPPORTED_FORMATS.into(),
             multi_channel: Some(MultiChannelSpec {
                 additional_channels: NonZeroU16::new(31).unwrap(),
@@ -184,15 +184,15 @@ impl traits::Device for Device {
         };
 
         match self.direction {
-            WasapiDirection::Capture => TopologySpec { capture: Some(ep_cfg), render: None         },
-            WasapiDirection::Render  => TopologySpec { capture: None        , render: Some(ep_cfg) }
+            WasapiDirection::Capture => TopologySpec { input: Some(ep_cfg), output: None         },
+            WasapiDirection::Render  => TopologySpec { input: None        , output: Some(ep_cfg) }
         }.pipe(Ok)
     }
 }
 
-pub struct Client(Arc<Shared>);
+pub struct Stream(Arc<Shared>);
 
-impl traits::Client for Client {
+impl traits::Stream for Stream {
     fn start(&mut self) -> CpalResult<()> {
         *self.0.stream_state.lock() = Running;
         self.0.audio_client.start_stream()?;
@@ -215,7 +215,7 @@ impl traits::Client for Client {
     }
 }
 
-impl Drop for Client {
+impl Drop for Stream {
     fn drop(&mut self) {
         *self.0.stream_state.lock() = Exit;
     }
