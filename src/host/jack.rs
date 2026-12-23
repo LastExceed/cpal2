@@ -52,7 +52,6 @@ impl traits::Host for Host {
 		let output_ports = register_ports::<AudioOut>(&jack_client, out, "out")?;
 		
 		let async_client = jack_client.activate_async(CpalNotificationHandler, CpalProcessHandler::new(data_cb, input_ports, output_ports))?;
-		
 		// todo: connect
 		
 		Ok(Stream(async_client))

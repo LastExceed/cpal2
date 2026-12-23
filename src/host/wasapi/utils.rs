@@ -38,27 +38,6 @@ impl TryFrom<CpalDirection> for WasapiDirection {
     }
 }
 
-/// Workaround for <https://github.com/HEnquist/wasapi-rs/issues/95>
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct SendSync<T>(pub T);
-
-unsafe impl<T> Send for SendSync<T> {}
-unsafe impl<T> Sync for SendSync<T> {}
-
-impl<T> Deref for SendSync<T> {
-    type Target = T;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl<T> DerefMut for SendSync<T> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
-    }
-}
-
 pub fn create_waveformat(flow_config: FlowConfig, sample_rate: SampleRate) -> Result<WaveFormat, CpalError> {
     if flow_config.data_layout() == Some(Planar) {
         bail!("WASAPI does not support planar streams");

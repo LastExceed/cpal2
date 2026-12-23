@@ -16,7 +16,7 @@ fn todo2<T>(_s: &str) -> T {
 use crate::config::{StreamConfig, Topology};
 
 pub type ChannelCount = usize;
-pub type SampleRate   = usize;
+pub type SampleRate   = u32;
 pub type SampleCount  = usize;
 pub type FrameCount   = usize;
 
@@ -38,7 +38,7 @@ pub type CpalResult<T> = anyhow::Result<T>;
 /// workaround until `#![feature(type_alias_impl_trait)]` is stabilized
 #[macro_export]
 macro_rules! data_cb_type {
-    () => { impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static }
+    () => { impl FnMut(&[&[u8]], &mut [&mut [u8]], &crate::CallbackInfo) + Send + 'static }
 }
 /// workaround until `#![feature(type_alias_impl_trait)]` is stabilized
 #[macro_export]

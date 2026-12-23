@@ -13,6 +13,7 @@ jack = [
 	"dep:jack"
 ]
 pipewire = [
+	"dep:parking_lot",
 	"dep:pipewire"
 ]
 pulseaudio = [
@@ -45,6 +46,8 @@ audio_thread_priority = { version = "0.38.0" , optional = true }
 closure-ffi           = { version = "5.2.0"  , optional = true }
 jack                  = { version = "0.14.0" , optional = true }
 parking_lot           = { version = "0.13.0" , optional = true }
+pipewire = "0.10.1"
+oneshot = { version = "0.2.1", features = ["std"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 pipewire              = { version = "0.10.1" , optional = true }

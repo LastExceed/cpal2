@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 use std::alloc::{AllocError, Allocator, Global, Layout};
+use std::ops::{Deref, DerefMut};
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
 use crate::SampleRate;
@@ -55,4 +56,24 @@ impl Drop for PreAlloc {
 	fn drop(&mut self) {
 		unsafe { Global.deallocate(self.ptr.cast(), self.layout); }
 	}
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SendSync<T>(pub T);
+
+unsafe impl<T> Send for SendSync<T> {}
+unsafe impl<T> Sync for SendSync<T> {}
+
+impl<T> Deref for SendSync<T> {
+    type Target = T;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl<T> DerefMut for SendSync<T> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
 }
