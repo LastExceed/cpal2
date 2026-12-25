@@ -260,6 +260,8 @@ impl Slices {
     }
 }
 
+#[expect(clippy::tuple_array_conversions, reason = "from/into would be more noisy in this case")]
+#[expect(clippy::min_ident_chars, reason = "only for pattern matching")]
 fn arrange_slices(
 	buf_ptrs  : impl Iterator<Item = [*mut c_void; 2]>,
 	chunk_size: usize,

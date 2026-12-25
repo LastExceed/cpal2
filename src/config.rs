@@ -67,6 +67,7 @@ impl FlowConfig {
 		NonZeroU16::new(count).unwrap()
 	}
 
+	#[must_use]
 	pub const fn data_layout(&self) -> Option<DataLayout> {
 		let Some(mc) = self.multi_channel else {
 	 		return None;

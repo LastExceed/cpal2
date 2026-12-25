@@ -2,6 +2,7 @@ use crate::{DeviceType, InterfaceType};
 
 use super::Device;
 use std::hash::{Hash, Hasher};
+use std::mem;
 use tap::Pipe;
 use wasapi::Direction;
 use super::os::bindings::*;
@@ -17,7 +18,7 @@ pub enum Kind {
 
 impl Hash for Kind {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        core::mem::discriminant(self).hash(state);
+        mem::discriminant(self).hash(state);
         if let Self::Specific(info) = self {
             info.as_raw().hash(state);
         }

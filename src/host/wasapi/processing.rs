@@ -2,6 +2,7 @@ pub mod scratch_buffer;
 
 use super::os::RtPriority;
 use super::utils::*;
+use crate::utils::SendSync;
 use crate::*;
 use std::mem::MaybeUninit;
 use std::sync::Arc;
@@ -32,7 +33,7 @@ pub fn spawn_thread<Processor, DataCb, ErrorCb>(
 ) -> CpalResult<()>
 where
     Processor: 'static,
-    DataCb: FnMut(&[&[u8]], &mut [&mut [u8]], &crate::CallbackInfo) + Send + 'static,
+    DataCb: FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
     ErrorCb: FnMut(CpalError) + Send + 'static
 {
     let processor = context
@@ -65,7 +66,7 @@ pub struct Context<DataCb> {
 unsafe impl<DataCb> Send for Context<DataCb> {}
 unsafe impl<DataCb> Sync for Context<DataCb> {}
 
-impl<DataCb: FnMut(&[&[u8]], &mut [&mut [u8]], &crate::CallbackInfo) + Send + 'static> Context<DataCb> {
+impl<DataCb: FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static> Context<DataCb> {
     pub fn run_loop<Processor>(
         &mut self,
         processor    : &Processor,

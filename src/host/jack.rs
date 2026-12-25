@@ -156,8 +156,10 @@ impl NotificationHandler for CpalNotificationHandler {
 	}
 }
 
+type DynDataCb = dyn FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static;
+
 struct CpalProcessHandler {
-	data_callback: Box<dyn FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static>,
+	data_callback: Box<DynDataCb>,
 	input_alloc  : PreAlloc,
 	output_alloc : PreAlloc,
 	input_ports  : Vec<Port<AudioIn>>,
@@ -166,7 +168,7 @@ struct CpalProcessHandler {
 
 impl CpalProcessHandler {
 	fn new(data_callback: data_cb_type!(), input_ports: Vec<Port<AudioIn>>, output_ports: Vec<Port<AudioOut>>) -> Self {
-		CpalProcessHandler {
+		Self {
 			data_callback: Box::new(data_callback),
 			input_alloc: PreAlloc::new(input_ports.len()),
 			output_alloc : PreAlloc::new(output_ports.len()),
@@ -183,7 +185,7 @@ impl ProcessHandler for CpalProcessHandler {
 		input_slices .extend(self.input_ports .iter    ().map(|port| port.as_slice    (scope).pipe(bytemuck::cast_slice    )));
 		output_slices.extend(self.output_ports.iter_mut().map(|port| port.as_mut_slice(scope).pipe(bytemuck::cast_slice_mut)));
 		
-		(self.data_callback)(&input_slices[..], &mut output_slices[..], todo2("cbi"));
+		(self.data_callback)(&input_slices, &mut output_slices, todo2("cbi"));
 		jack::Control::Continue
 	}
 }

@@ -13,13 +13,12 @@ pub struct RtPriority(Option<RtPriorityHandle>);
 
 impl RtPriority {
 	pub fn new() -> CpalResult<Self> {
-		match promote_current_thread_to_real_time(1, 1) {
-			Ok(handle) => Some(handle),
-			Err(_) => {
-				unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL).ok()? };
-				None
-			},
-		}
+		if let Ok(handle) = promote_current_thread_to_real_time(1, 1) {
+            Some(handle)
+        } else {
+            unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL).ok()?; }
+            None
+        }
 		.pipe(Self)
 		.pipe(Ok)
 	}

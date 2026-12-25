@@ -13,6 +13,14 @@ impl Format {
 	pub const PCM_LE_U16           : Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: Some(MultiByte { big_endian: false, storage_bits: StorageBits::_16, subset: None }) });
 	pub const PCM_BE_I16           : Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: true , storage_bits: StorageBits::_16, subset: None }) });
 	pub const PCM_LE_I16           : Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: false, storage_bits: StorageBits::_16, subset: None }) });
+	pub const PCM_BE_I16_IN_32_HIGH: Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: true , storage_bits: StorageBits::_32, subset: Some(SubSet { data_bits: 16, justification: BitSignificance::High }) }) });
+	pub const PCM_LE_I16_IN_32_HIGH: Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: false, storage_bits: StorageBits::_32, subset: Some(SubSet { data_bits: 16, justification: BitSignificance::High }) }) });
+	pub const PCM_BE_I16_IN_32_LOW : Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: true , storage_bits: StorageBits::_32, subset: Some(SubSet { data_bits: 16, justification: BitSignificance::Low  }) }) });
+	pub const PCM_LE_I16_IN_32_LOW : Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: false, storage_bits: StorageBits::_32, subset: Some(SubSet { data_bits: 16, justification: BitSignificance::Low  }) }) });
+	pub const PCM_BE_U16_IN_32_HIGH: Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: Some(MultiByte { big_endian: true , storage_bits: StorageBits::_32, subset: Some(SubSet { data_bits: 16, justification: BitSignificance::High }) }) });
+	pub const PCM_LE_U16_IN_32_HIGH: Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: Some(MultiByte { big_endian: false, storage_bits: StorageBits::_32, subset: Some(SubSet { data_bits: 16, justification: BitSignificance::High }) }) });
+	pub const PCM_BE_U16_IN_32_LOW : Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: Some(MultiByte { big_endian: true , storage_bits: StorageBits::_32, subset: Some(SubSet { data_bits: 16, justification: BitSignificance::Low  }) }) });
+	pub const PCM_LE_U16_IN_32_LOW : Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: Some(MultiByte { big_endian: false, storage_bits: StorageBits::_32, subset: Some(SubSet { data_bits: 16, justification: BitSignificance::Low  }) }) });
 	pub const PCM_BE_I18_IN_32_HIGH: Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: true , storage_bits: StorageBits::_32, subset: Some(SubSet { data_bits: 18, justification: BitSignificance::High }) }) });
 	pub const PCM_LE_I18_IN_32_HIGH: Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: false, storage_bits: StorageBits::_32, subset: Some(SubSet { data_bits: 18, justification: BitSignificance::High }) }) });
 	pub const PCM_BE_I18_IN_32_LOW : Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: true , storage_bits: StorageBits::_32, subset: Some(SubSet { data_bits: 18, justification: BitSignificance::Low  }) }) });
@@ -29,10 +37,6 @@ impl Format {
 	pub const PCM_LE_U20_IN_32_HIGH: Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: Some(MultiByte { big_endian: false, storage_bits: StorageBits::_32, subset: Some(SubSet { data_bits: 20, justification: BitSignificance::High }) }) });
 	pub const PCM_BE_U20_IN_32_LOW : Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: Some(MultiByte { big_endian: true , storage_bits: StorageBits::_32, subset: Some(SubSet { data_bits: 20, justification: BitSignificance::Low  }) }) });
 	pub const PCM_LE_U20_IN_32_LOW : Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: Some(MultiByte { big_endian: false, storage_bits: StorageBits::_32, subset: Some(SubSet { data_bits: 20, justification: BitSignificance::Low  }) }) });
-	pub const PCM_BE_I24_PACKED    : Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: true , storage_bits: StorageBits::_24, subset: None }) });
-	pub const PCM_LE_I24_PACKED    : Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: false, storage_bits: StorageBits::_24, subset: None }) });
-	pub const PCM_BE_U24_PACKED    : Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: Some(MultiByte { big_endian: true , storage_bits: StorageBits::_24, subset: None }) });
-	pub const PCM_LE_U24_PACKED    : Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: Some(MultiByte { big_endian: false, storage_bits: StorageBits::_24, subset: None }) });
 	pub const PCM_BE_I24_IN_32_HIGH: Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: true , storage_bits: StorageBits::_32, subset: Some(SubSet { data_bits: 24, justification: BitSignificance::High }) }) });
 	pub const PCM_LE_I24_IN_32_HIGH: Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: false, storage_bits: StorageBits::_32, subset: Some(SubSet { data_bits: 24, justification: BitSignificance::High }) }) });
 	pub const PCM_BE_I24_IN_32_LOW : Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: true , storage_bits: StorageBits::_32, subset: Some(SubSet { data_bits: 24, justification: BitSignificance::Low  }) }) });
@@ -41,6 +45,10 @@ impl Format {
 	pub const PCM_LE_U24_IN_32_HIGH: Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: Some(MultiByte { big_endian: false, storage_bits: StorageBits::_32, subset: Some(SubSet { data_bits: 24, justification: BitSignificance::High }) }) });
 	pub const PCM_BE_U24_IN_32_LOW : Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: Some(MultiByte { big_endian: true , storage_bits: StorageBits::_32, subset: Some(SubSet { data_bits: 24, justification: BitSignificance::Low  }) }) });
 	pub const PCM_LE_U24_IN_32_LOW : Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: Some(MultiByte { big_endian: false, storage_bits: StorageBits::_32, subset: Some(SubSet { data_bits: 24, justification: BitSignificance::Low  }) }) });
+	pub const PCM_BE_I24_PACKED    : Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: true , storage_bits: StorageBits::_24, subset: None }) });
+	pub const PCM_LE_I24_PACKED    : Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: false, storage_bits: StorageBits::_24, subset: None }) });
+	pub const PCM_BE_U24_PACKED    : Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: Some(MultiByte { big_endian: true , storage_bits: StorageBits::_24, subset: None }) });
+	pub const PCM_LE_U24_PACKED    : Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: Some(MultiByte { big_endian: false, storage_bits: StorageBits::_24, subset: None }) });
 	pub const PCM_BE_U32           : Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: Some(MultiByte { big_endian: true , storage_bits: StorageBits::_32, subset: None }) });
 	pub const PCM_LE_U32           : Self = Self::Pcm(Pcm::Linear { signed: false, multi_byte: Some(MultiByte { big_endian: false, storage_bits: StorageBits::_32, subset: None }) });
 	pub const PCM_BE_I32           : Self = Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: true , storage_bits: StorageBits::_32, subset: None }) });
@@ -74,20 +82,17 @@ pub enum Pcm {
 }
 
 impl Pcm {
+	#[must_use]
 	pub const fn big_endian(&self) -> Option<bool> {
-		match self {
-			Self::Linear {
-				multi_byte: Some(MultiByte { big_endian, .. }),
-				..
-			} => Some(*big_endian),
-			
-			Self::Float {
-				big_endian,
-				..
-			} => Some(*big_endian),
-			
-			_ => None
-		}
+		let (
+			Self::Linear { multi_byte: Some(MultiByte { big_endian, .. }), .. }
+			| Self::Float { big_endian, .. }
+		) = self
+		else {
+			return None;
+		};
+		
+		Some(*big_endian)
 	}
 }
 
@@ -100,15 +105,15 @@ pub struct MultiByte {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StorageBits {
-	_16,
-	_24,
-	_32
+	_16 = 16,
+	_24 = 24,
+	_32 = 32
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SubSet {
-	data_bits: u32,
-	justification: BitSignificance
+	pub data_bits: u32,
+	pub justification: BitSignificance
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -130,6 +135,7 @@ pub enum Companding {
 }
 
 impl Pcm {
+	#[must_use]
 	pub fn align(self) -> usize {
 		todo!()
 	}

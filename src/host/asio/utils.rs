@@ -1,11 +1,8 @@
 use anyhow::{anyhow, bail};
 use azo::driver::Driver;
 use tap::Pipe;
-use std::num::NonZeroUsize;
 
 use crate::{CpalError, CpalResult};
-use crate::sample::Precision::Double;
-use crate::sample::{Bits, MultiByte, Pcm};
 
 use crate::sample::Format as CpalFormat;
 use azo::sys::SampleType as AsioFormat;
@@ -20,21 +17,21 @@ impl TryFrom<AsioFormat> for CpalFormat {
             AsioFormat::PCM_I24_MSB    => Self::PCM_BE_I24_PACKED,
             AsioFormat::PCM_I32_MSB    => Self::PCM_BE_I32,
             AsioFormat::PCM_F32_MSB    => Self::PCM_BE_F32,
-            AsioFormat::PCM_F64_MSB    => Self::Pcm(Pcm::Float { big_endian: true, precision: Double }),
-            AsioFormat::PCM_I32_MSB_16 => Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: true, extra_bytes: NonZeroUsize::new(3).unwrap(), bits: Some(Bits { count: 24, high_order_bits: false }) }) }),
-            AsioFormat::PCM_I32_MSB_18 => Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: true, extra_bytes: NonZeroUsize::new(3).unwrap(), bits: Some(Bits { count: 24, high_order_bits: false }) }) }),
-            AsioFormat::PCM_I32_MSB_20 => Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: true, extra_bytes: NonZeroUsize::new(3).unwrap(), bits: Some(Bits { count: 24, high_order_bits: false }) }) }),
+            AsioFormat::PCM_F64_MSB    => Self::PCM_BE_F64,
+            AsioFormat::PCM_I32_MSB_16 => Self::PCM_BE_I16_IN_32_LOW,
+            AsioFormat::PCM_I32_MSB_18 => Self::PCM_BE_I18_IN_32_LOW,
+            AsioFormat::PCM_I32_MSB_20 => Self::PCM_BE_I20_IN_32_LOW,
             AsioFormat::PCM_I32_MSB_24 => Self::PCM_BE_I24_IN_32_LOW,
 
-            AsioFormat::PCM_I16_LSB    => Self::PCM_LE_I32,
+            AsioFormat::PCM_I16_LSB    => Self::PCM_LE_I16,
             AsioFormat::PCM_I24_LSB    => Self::PCM_LE_I24_PACKED,
             AsioFormat::PCM_I32_LSB    => Self::PCM_LE_I32,
             AsioFormat::PCM_F32_LSB    => Self::PCM_LE_F32,
-            AsioFormat::PCM_F64_LSB    => Self::Pcm(Pcm::Float { big_endian: false, precision: Double }),
-            AsioFormat::PCM_I32_LSB_16 => Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: false, extra_bytes: NonZeroUsize::new(3).unwrap(), bits: Some(Bits { count: 24, high_order_bits: false }) }) }),
-            AsioFormat::PCM_I32_LSB_18 => Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: false, extra_bytes: NonZeroUsize::new(3).unwrap(), bits: Some(Bits { count: 24, high_order_bits: false }) }) }),
-            AsioFormat::PCM_I32_LSB_20 => Self::Pcm(Pcm::Linear { signed: true , multi_byte: Some(MultiByte { big_endian: false, extra_bytes: NonZeroUsize::new(3).unwrap(), bits: Some(Bits { count: 24, high_order_bits: false }) }) }),
-            AsioFormat::PCM_I32_LSB_24 => Self::PCM_LE_I32,
+            AsioFormat::PCM_F64_LSB    => Self::PCM_LE_F64,
+            AsioFormat::PCM_I32_LSB_16 => Self::PCM_LE_I16_IN_32_LOW,
+            AsioFormat::PCM_I32_LSB_18 => Self::PCM_LE_I18_IN_32_LOW,
+            AsioFormat::PCM_I32_LSB_20 => Self::PCM_LE_I20_IN_32_LOW,
+            AsioFormat::PCM_I32_LSB_24 => Self::PCM_LE_I24_IN_32_LOW,
 
             AsioFormat::DSD_I8_LSB_1   => Self::DSD_1_LOW,
             AsioFormat::DSD_I8_MSB_1   => Self::DSD_1_HIGH,

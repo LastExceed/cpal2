@@ -1,4 +1,4 @@
-#![allow(dead_code)]
+#![allow(dead_code, reason = "template")]
 
 use crate::config::spec::TopologySpec;
 use crate::config::{StreamConfig, Topology};

@@ -24,7 +24,7 @@ impl ScratchBuffer {
     }
     
     pub fn n_frames(&mut self, n: usize) -> &mut [u8] {
-        assert!(n <= self.total_frames);
+        assert!(n <= self.total_frames, "allocation capacity exceeded");
         
         unsafe { slice::from_raw_parts_mut(self.ptr, n * self.frame_size) }
     }
@@ -32,6 +32,6 @@ impl ScratchBuffer {
 
 impl Drop for ScratchBuffer {
     fn drop(&mut self) {
-        unsafe { dealloc(self.ptr, self.layout) };
+        unsafe { dealloc(self.ptr, self.layout); }
     }
 }

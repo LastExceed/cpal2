@@ -1,13 +1,10 @@
 use crate::config::DataLayout::Planar;
 use crate::config::FlowConfig;
-use crate::sample::{Bits, Format, MultiByte, Pcm};
+use crate::sample::{BitSignificance, Format, Pcm};
+use crate::utils::SendSync;
 use crate::{CpalError, Direction as CpalDirection, SampleRate};
 use std::mem::MaybeUninit;
-use std::{
-    ops::{Deref, DerefMut},
-    time::Duration,
-    fmt::Debug
-};
+use std::time::Duration;
 use anyhow::{anyhow, bail};
 use tap::Pipe;
 use wasapi::{Direction as WasapiDirection, SampleType, WaveFormat};
@@ -48,22 +45,26 @@ pub fn create_waveformat(flow_config: FlowConfig, sample_rate: SampleRate) -> Re
         bail!("WASAPI does not support DSD streams");
     };
     
-    let (sample_type, bit_count) = match flow_config.sample_format {
-        Format::PCM_U8     => (SampleType::Int, None),
-        Format::PCM_LE_F32 => (SampleType::Float, None),
-        Format::Pcm(Pcm::Linear {
-            signed: true,
-            multi_byte: Some(MultiByte {
-                big_endian: false,
-                bits,
-                ..
-            })
-        }) => match bits {
-            Some(Bits { high_order_bits: true , count }) => (SampleType::Int, Some(count as usize)),
-            Some(Bits { high_order_bits: false, ..    }) => bail!("WASAPI requires bits to be aligned towards the high end"),
-            None                                         => (SampleType::Int, None)
+    if pcm.big_endian().is_some_and(|big| big != cfg!(target_endian = "big")) {
+        bail!("WASAPI requires native endian");
+    }
+    
+    let (sample_type, bit_count) = match pcm {
+        Pcm::Linear { signed, multi_byte } => {
+            if signed != multi_byte.is_some() {
+                bail!("WASAPI requires LPCM to be unsigned if 8-bit, and signed otherwise");
+            }
+            
+            let subset = multi_byte.and_then(|mb| mb.subset);
+            
+            if subset.is_some_and(|ss| ss.justification == BitSignificance::Low) {
+                bail!("WASAPI requires samples to be justified towards the high end");
+            }
+            
+            (SampleType::Int, subset.map(|subset| subset.data_bits as usize))
         },
-        _ => bail!("unsupported format")
+        Pcm::Float { .. } => (SampleType::Float, None),
+        Pcm::Companding(_) => bail!("TODO: wasapi-rs limitation"),
     };
     
     let store_bits = pcm.align() * u8::BITS as usize;
@@ -73,7 +74,7 @@ pub fn create_waveformat(flow_config: FlowConfig, sample_rate: SampleRate) -> Re
         store_bits,
         valid_bits,
         sample_type,
-        sample_rate,
+        sample_rate as _,
         flow_config.channel_count().get() as _,
         None
     )
