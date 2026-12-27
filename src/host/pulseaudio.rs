@@ -53,7 +53,7 @@ impl traits::Host for Host {
 			bail!("PulseAudio is not duplex capable");
 		}
 
-		let mut devices = vec![];
+		let mut peers = vec![];
 
 		if matches!(filter, None | Some(Direction::Input)) {
 			self.0
@@ -61,7 +61,7 @@ impl traits::Host for Host {
 				.block_on()?
 				.into_iter()
 				.map(Peer::Source)
-				.pipe(|sources| devices.extend(sources));
+				.pipe(|sources| peers.extend(sources));
 		}
 
 		if matches!(filter, None | Some(Direction::Output)) {
@@ -70,10 +70,10 @@ impl traits::Host for Host {
 				.block_on()?
 				.into_iter()
 				.map(Peer::Sink)
-				.pipe(|sources| devices.extend(sources));
+				.pipe(|sources| peers.extend(sources));
 		}
 
-		Ok(devices)
+		Ok(peers)
 	}
 
 	fn default_peer(&self, direction: Direction) -> CpalResult<Self::Peer> {
@@ -146,7 +146,7 @@ impl traits::Host for Host {
 			let params = PlaybackStreamParams {
 			    sample_spec,
 			    channel_map,
-			    sink_index: match device {
+			    sink_index: match peer {
 				    Some(Peer::Source(_))  => bail!("cannot play on a source"),
 					Some(Peer::Sink(sink)) => Some(sink.index),
 				    None                     => None,

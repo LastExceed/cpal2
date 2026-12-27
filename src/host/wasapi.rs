@@ -47,7 +47,7 @@ impl traits::Host for Host {
     }
 
     fn peers(&self, filter: Option<CpalDirection>) -> CpalResult<Vec<Self::Peer>> {
-        let mut devices = vec![];
+        let mut peers = vec![];
         
         if filter == Some(CpalDirection::Duplex) {
             bail!("WASAPI is not duplex capable")
@@ -56,14 +56,14 @@ impl traits::Host for Host {
         let extra_props = device::extra_properties();
         
         if matches!(filter, None | Some(CpalDirection::Input)) {
-            devices.extend(device::all_in_direction(WasapiDirection::Capture, &extra_props)?);
+            peers.extend(device::all_in_direction(WasapiDirection::Capture, &extra_props)?);
         }
         
         if matches!(filter, None | Some(CpalDirection::Output)) {
-            devices.extend(device::all_in_direction(WasapiDirection::Render, &extra_props)?);
+            peers.extend(device::all_in_direction(WasapiDirection::Render, &extra_props)?);
         }
 
-        Ok(devices)
+        Ok(peers)
     }
 
     fn default_peer(&self, direction: CpalDirection) -> CpalResult<Self::Peer> {
@@ -81,13 +81,13 @@ impl traits::Host for Host {
 
     fn create_stream_raw(
         &self,
-        peers   : Option<Self::Peer>,
+        peer    : Option<Self::Peer>,
         topology: Topology,
         config  : StreamConfig,
         data_cb : impl FnMut(&[&[u8]], &mut [&mut [u8]], &crate::CallbackInfo) + Send + 'static,
         error_cb: impl FnMut(CpalError) + Send + 'static
     ) -> CpalResult<Self::Stream> {
-        let Some(device) = device
+        let Some(peer) = peer
         else {
             bail!("WASAPI does not support disconnected streams");
         };
@@ -99,7 +99,7 @@ impl traits::Host for Host {
             Topology { input: None     , output: Some(out) } => (out, WasapiDirection::Render)
         };
 
-        let mut audio_client = device.activate(config.build_timeout)?;
+        let mut audio_client = peer.activate(config.build_timeout)?;
         
         let waveformat = create_waveformat(flow_config, config.sample_rate.unwrap_or(todo2("default SR")))?;
         audio_client.initialize_client(&waveformat, direction, wasapi::StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: 0 }, None)?;
@@ -113,7 +113,7 @@ impl traits::Host for Host {
                 waveformat.get_blockalign() as _
             ),
             data_cb,
-            _dcc_revoker: match device.kind {
+            _dcc_revoker: match peer.kind {
                 AutoRouted  => Some(register_device_change_callback(direction, &error_cb)?),
                 Specific(_) => None
             },
