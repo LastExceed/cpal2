@@ -41,3 +41,9 @@ pub mod pulseaudio;
 
 #[cfg(all(windows, feature = "wasapi"))]
 pub mod wasapi;
+
+#[cfg(all(
+    target_arch = "wasm32",
+    feature = "webaudio"
+))]
+pub mod webaudio;
