@@ -11,7 +11,7 @@ use crate::traits::Host;
 pub trait HostExt: Host {
 	fn create_stream<Cap: for<'raw> Input<'raw>, Ren: for<'raw> Output<'raw>>(
 		&mut self,
-		peer       : Option<Self::Device>,
+		peer       : Option<Self::Peer>,
         config     : StreamConfig,
         mut data_cb: impl FnMut(Cap, Ren, &CallbackInfo) + Send + 'static,
         error_cb   : impl FnMut(CpalError) + Send + 'static

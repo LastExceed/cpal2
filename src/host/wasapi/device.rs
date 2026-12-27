@@ -1,6 +1,6 @@
 use crate::{DeviceType, InterfaceType};
 
-use super::Device;
+use super::Peer;
 use std::hash::{Hash, Hasher};
 use std::mem;
 use tap::Pipe;
@@ -46,7 +46,7 @@ pub fn extra_properties() -> IIterable<HSTRING> {
     .into()
 }
 
-pub fn all_in_direction(direction: Direction, extra_props: &IIterable<HSTRING>) -> Result<impl Iterator<Item = Device>, WindowsError> {
+pub fn all_in_direction(direction: Direction, extra_props: &IIterable<HSTRING>) -> Result<impl Iterator<Item = Peer>, WindowsError> {
     let fn_get_selector = match direction {
         Direction::Capture => MediaDevice::GetAudioCaptureSelector,
         Direction::Render  => MediaDevice::GetAudioRenderSelector
@@ -57,7 +57,7 @@ pub fn all_in_direction(direction: Direction, extra_props: &IIterable<HSTRING>) 
         .join()?
         .pipe(IVectorView::from)
         .into_iter()
-        .map(move |info| Device { kind: Kind::Specific(info), direction })
+        .map(move |info| Peer { kind: Kind::Specific(info), direction })
         .pipe(Ok)
 }
 

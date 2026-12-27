@@ -3,17 +3,17 @@ use crate::{CallbackInfo, StreamConfig, CpalError, CpalResult, Direction, Stream
 
 pub trait Host: Sized {
     type Stream: Stream;
-    type Device: Device;
+    type Peer: Peer;
 
     fn new() -> CpalResult<Self>;
 
-    fn devices(&self, filter: Option<Direction>) -> CpalResult<Vec<Self::Device>>;
-    // todo: device_by_id
-    fn default_device(&self, direction: Direction) -> CpalResult<Self::Device>;
+    fn peers(&self, filter: Option<Direction>) -> CpalResult<Vec<Self::Peer>>;
+    // todo: peer_by_id
+    fn default_peer(&self, direction: Direction) -> CpalResult<Self::Peer>;
 
     fn create_stream_raw(
         &self,
-        device  : Option<Self::Device>,
+        peer    : Option<Self::Peer>,
         topology: Topology,
         config  : StreamConfig,
         data_cb : impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
@@ -26,8 +26,8 @@ pub trait Suspend: Host {
     fn resume(&self) -> CpalResult<()>;
 }
 
-pub trait Device {
-    // todo: id, desription, SR, chunk_size, hints
+pub trait Peer {
+    // todo: id, description, SR, chunk_size, hints
     fn topology(&self) -> CpalResult<TopologySpec>;
 }
 

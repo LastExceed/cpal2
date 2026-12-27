@@ -23,7 +23,7 @@ use self::driver::callbacks::{Slices, Callbacks};
 pub struct Host(Arc<driver::Factory>);
 
 impl traits::Host for Host {
-	type Device = Device;
+	type Peer = Peer;
 	type Stream = Stream;
 
 
@@ -34,11 +34,11 @@ impl traits::Host for Host {
 			.pipe(Ok)
 	}
 
-	fn devices(&self, _filter: Option<Direction>) -> CpalResult<Vec<Self::Device>> {
+	fn peers(&self, _filter: Option<Direction>) -> CpalResult<Vec<Self::Peer>> {
 		Metadata
 			::enumerate()?
 			.into_iter()
-			.map(|metadata| Device {
+			.map(|metadata| Peer {
 				metadata,
 				factory: Arc::clone(&self.0)
 			})
@@ -47,19 +47,19 @@ impl traits::Host for Host {
 		
 	}
 
-	fn default_device(&self, _direction: Direction) -> CpalResult<Self::Device> {
+	fn default_peer(&self, _direction: Direction) -> CpalResult<Self::Peer> {
 		Err(anyhow!("ASIO does not have any notion of 'default' devices"))
 	}
 
 	fn create_stream_raw(
 		&self,
-		device  : Option<Self::Device>,
+		peer    : Option<Self::Peer>,
 		topology: Topology,
 		config  : StreamConfig,
 		data_cb : data_cb_type!(),
 		error_cb: error_cb_type!()
 	) -> CpalResult<Self::Stream> {
-		let driver = device
+		let driver = peer
 			.ok_or(anyhow!("ASIO does not support disconnected streams"))?
 			.driver()?;
 		
@@ -96,18 +96,18 @@ impl traits::Host for Host {
 }
 
 #[derive(Debug)]
-pub struct Device {
+pub struct Peer {
 	metadata: Metadata,
 	factory: Arc<driver::Factory>,
 }
 
-impl Device {
+impl Peer {
 	fn driver(&self) -> CpalResult<Arc<FriendlyHandle>> {
 		self.factory.get_driver(&self.metadata.clsid)
 	}
 }
 
-impl traits::Device for Device {
+impl traits::Peer for Peer {
 	fn topology(&self) -> CpalResult<TopologySpec> {
 		let driver = self.driver()?;
 		

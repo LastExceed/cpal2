@@ -40,13 +40,13 @@ pub struct Host;
 
 impl traits::Host for Host {
     type Stream = Stream;
-    type Device = Device;
+    type Peer = Peer;
 
     fn new() -> CpalResult<Self> {
         Ok(Self)
     }
 
-    fn devices(&self, filter: Option<CpalDirection>) -> CpalResult<Vec<Self::Device>> {
+    fn peers(&self, filter: Option<CpalDirection>) -> CpalResult<Vec<Self::Peer>> {
         let mut devices = vec![];
         
         if filter == Some(CpalDirection::Duplex) {
@@ -66,14 +66,14 @@ impl traits::Host for Host {
         Ok(devices)
     }
 
-    fn default_device(&self, direction: CpalDirection) -> CpalResult<Self::Device> {
+    fn default_peer(&self, direction: CpalDirection) -> CpalResult<Self::Peer> {
         let direction = WasapiDirection::try_from(direction)?;
 
         if device::current_default_id(direction)?.is_empty() {
             bail!("no device connected");
         }
         
-        Ok(Device {
+        Ok(Peer {
             kind: AutoRouted,
             direction
         })
@@ -81,7 +81,7 @@ impl traits::Host for Host {
 
     fn create_stream_raw(
         &self,
-        device  : Option<Self::Device>,
+        peers   : Option<Self::Peer>,
         topology: Topology,
         config  : StreamConfig,
         data_cb : impl FnMut(&[&[u8]], &mut [&mut [u8]], &crate::CallbackInfo) + Send + 'static,
@@ -147,12 +147,12 @@ fn register_device_change_callback(direction: WasapiDirection, error_cb: &Arc<Mu
     }
 }
 
-pub struct Device {
+pub struct Peer {
     kind     : device::Kind,
     direction: WasapiDirection
 }
 
-impl Device {    
+impl Peer {    
     fn activate(&self, timeout: Option<Duration>) -> CpalResult<AudioClient> {
         match self.kind {
             Specific(ref info) => {
@@ -172,7 +172,7 @@ impl Device {
     }
 }
 
-impl traits::Device for Device {
+impl traits::Peer for Peer {
     fn topology(&self) -> CpalResult<TopologySpec> {
         let ep_cfg = FlowSpec {
             sample_formats: SUPPORTED_FORMATS.into(),

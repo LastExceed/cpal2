@@ -35,7 +35,7 @@ const SUPPORTED_FORMATS: [CpalFormat; 13] = [
 pub struct Host(Client);
 
 impl traits::Host for Host {
-	type Device = Device;
+	type Peer = Peer;
 	type Stream = Stream;
 
 
@@ -48,7 +48,7 @@ impl traits::Host for Host {
 			.pipe(Ok)
 	}
 
-	fn devices(&self, filter: Option<Direction>) -> CpalResult<Vec<Self::Device>> {
+	fn peers(&self, filter: Option<Direction>) -> CpalResult<Vec<Self::Peer>> {
 		if filter == Some(Direction::Duplex) {
 			bail!("PulseAudio is not duplex capable");
 		}
@@ -60,7 +60,7 @@ impl traits::Host for Host {
 				.list_sources()
 				.block_on()?
 				.into_iter()
-				.map(Device::Source)
+				.map(Peer::Source)
 				.pipe(|sources| devices.extend(sources));
 		}
 
@@ -69,24 +69,24 @@ impl traits::Host for Host {
 				.list_sinks()
 				.block_on()?
 				.into_iter()
-				.map(Device::Sink)
+				.map(Peer::Sink)
 				.pipe(|sources| devices.extend(sources));
 		}
 
 		Ok(devices)
 	}
 
-	fn default_device(&self, direction: Direction) -> CpalResult<Self::Device> {
+	fn default_peer(&self, direction: Direction) -> CpalResult<Self::Peer> {
 		match direction {
 		    Direction::Input => self.0
 				.source_info_by_name(DEFAULT_SOURCE.to_owned())
 				.block_on()?
-				.pipe(Device::Source)
+				.pipe(Peer::Source)
 				.pipe(Ok),
 		    Direction::Output => self.0
 				.sink_info_by_name(DEFAULT_SINK.to_owned())
 				.block_on()?
-				.pipe(Device::Sink)
+				.pipe(Peer::Sink)
 				.pipe(Ok),
 		    Direction::Duplex => Err(anyhow!("PulseAudio is not duplex capable")),
 		}
@@ -94,7 +94,7 @@ impl traits::Host for Host {
 
 	fn create_stream_raw(
 		&self,
-		device     : Option<Self::Device>,
+		peer       : Option<Self::Peer>,
 		topology   : Topology,
 		config     : StreamConfig,
 		mut data_cb: impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
@@ -124,9 +124,9 @@ impl traits::Host for Host {
 			let params = RecordStreamParams {
 			    sample_spec,
 			    channel_map,
-			    source_index: match device {
-				    Some(Device::Source(source)) => Some(source.index),
-					Some(Device::Sink(_))        => bail!("cannot record a sink"),
+			    source_index: match peer {
+				    Some(Peer::Source(source)) => Some(source.index),
+					Some(Peer::Sink(_))        => bail!("cannot record a sink"),
 				    None                         => None,
 				},
 			    buffer_attr,
@@ -147,8 +147,8 @@ impl traits::Host for Host {
 			    sample_spec,
 			    channel_map,
 			    sink_index: match device {
-				    Some(Device::Source(_))  => bail!("cannot play on a source"),
-					Some(Device::Sink(sink)) => Some(sink.index),
+				    Some(Peer::Source(_))  => bail!("cannot play on a source"),
+					Some(Peer::Sink(sink)) => Some(sink.index),
 				    None                     => None,
 				},
 			    buffer_attr,
@@ -169,12 +169,12 @@ impl traits::Host for Host {
 	}
 }
 
-pub enum Device {
+pub enum Peer {
 	Source(SourceInfo),
 	Sink(SinkInfo)
 }
 
-impl traits::Device for Device {
+impl traits::Peer for Peer {
 	fn topology(&self) -> CpalResult<TopologySpec> {		
 		let flow_config = FlowSpec {
 			sample_formats: SUPPORTED_FORMATS.into(),

@@ -19,7 +19,7 @@ fn js_error(_js: JsValue) -> CpalError {
 pub struct Host(Arc<AudioContext>);
 
 impl traits::Host for Host {
-	type Device = Device;
+	type Peer = Peer;
 	type Stream = Stream;
 
 	fn new() -> CpalResult<Self> {
@@ -30,17 +30,17 @@ impl traits::Host for Host {
 			.pipe(Ok)
 	}
 
-	fn devices(&self, _filter: Option<Direction>) -> CpalResult<Vec<Self::Device>> {
+	fn peers(&self, _filter: Option<Direction>) -> CpalResult<Vec<Self::Peer>> {
 		todo!()
 	}
 
-	fn default_device(&self, _direction: Direction) -> CpalResult<Self::Device> {
+	fn default_peer(&self, _direction: Direction) -> CpalResult<Self::Peer> {
 		todo!()
 	}
 
 	fn create_stream_raw(
 		&self,
-		device  : Option<Self::Device>,
+		peer    : Option<Self::Peer>,
 		topology: Topology,
 		config  : StreamConfig,
 		mut data_cb: impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
@@ -60,7 +60,7 @@ impl traits::Host for Host {
 			)
 			.map_err(js_error)?;
 	
-		if device.is_some() {
+		if peer.is_some() {
 			node.connect_with_audio_node(&self.0.destination()).map_err(js_error)?;
 		}
 	
@@ -151,9 +151,9 @@ impl traits::Suspend for Host {
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Device;
+pub struct Peer;
 
-impl traits::Device for Device {
+impl traits::Peer for Peer {
 	fn topology(&self) -> CpalResult<TopologySpec> {
 		todo!()
 	}

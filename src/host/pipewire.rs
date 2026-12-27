@@ -60,7 +60,7 @@ pub struct Host {
 }
 
 impl traits::Host for Host {
-	type Device = Device;
+	type Peer = Peer;
 	type Stream = Stream;
 
 	fn new() -> CpalResult<Self> {
@@ -110,17 +110,17 @@ impl traits::Host for Host {
 		.pipe(Ok)
 	}
 
-	fn devices(&self, _filter: Option<CpalDirection>) -> CpalResult<Vec<Self::Device>> {
+	fn peers(&self, _filter: Option<CpalDirection>) -> CpalResult<Vec<Self::Peer>> {
 		todo!()
 	}
 
-	fn default_device(&self, _direction: CpalDirection) -> CpalResult<Self::Device> {
+	fn default_peer(&self, _direction: CpalDirection) -> CpalResult<Self::Peer> {
 		todo!()
 	}
 
 	fn create_stream_raw(
 		&self,
-		_device    : Option<Self::Device>,
+		_peer    : Option<Self::Peer>,
 		topology   : Topology,
 		config     : StreamConfig,
 		mut data_cb: impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
@@ -191,11 +191,11 @@ impl traits::Host for Host {
 	}
 }
 
-pub struct Device {
+pub struct Peer {
 	
 }
 
-impl traits::Device for Device {
+impl traits::Peer for Peer {
 	fn topology(&self) -> CpalResult<TopologySpec> {
 		TopologySpec {
 			input: None,

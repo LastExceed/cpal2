@@ -15,7 +15,7 @@ const FORMAT: Format =
 pub struct Host(Client);
 
 impl traits::Host for Host {
-	type Device = Device;
+	type Peer = Peer;
 	type Stream = Stream;
 
 
@@ -30,17 +30,17 @@ impl traits::Host for Host {
 		Ok(Self(client))
 	}
 
-	fn devices(&self, _filter: Option<Direction>) -> CpalResult<Vec<Self::Device>> {
+	fn peers(&self, _filter: Option<Direction>) -> CpalResult<Vec<Self::Peer>> {
 		todo!()
 	}
 
-	fn default_device(&self, _direction: Direction) -> CpalResult<Self::Device> {
+	fn default_peer(&self, _direction: Direction) -> CpalResult<Self::Peer> {
 		todo!()
 	}
 
 	fn create_stream_raw(
 		&self,
-		_device  : Option<Self::Device>,
+		_peer  : Option<Self::Peer>,
 		topology : Topology,
 		config   : StreamConfig,
 		data_cb  : impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
@@ -110,11 +110,11 @@ fn register_ports<PS: PortSpec + Default>(client: &Client, count: usize, prefix:
 		.collect()
 }
 
-pub struct Device {
+pub struct Peer {
 	
 }
 
-impl traits::Device for Device {
+impl traits::Peer for Peer {
 	fn topology(&self) -> CpalResult<TopologySpec> {
 		todo!()
 	}
