@@ -8,15 +8,15 @@ use crate::{FrameCount, SampleRate, sample};
 
 pub mod spec;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StreamConfig {
 	pub sample_rate : Option<SampleRate>,
 	pub chunk_size  : Option<FrameCount>,
 	// pub buffer_depth: Option<???>,
 	// pub system_fx   : Option<SystemFx>,
 	// pub access_mode : Option<AccessMode>,
-	// pub ducking	 : Option<bool>,
-	// pub name_hint   : Option<String>,
+	// pub ducking	   : Option<bool>,
+	pub name_hint    : Option<String>,
 	pub build_timeout: Option<Duration>
 }
 

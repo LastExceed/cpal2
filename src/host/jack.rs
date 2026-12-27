@@ -1,5 +1,5 @@
 use anyhow::bail;
-use jack::{AudioIn, AudioOut, ClientOptions, NotificationHandler, Port, PortSpec, ProcessHandler, ProcessScope};
+use jack::{AudioIn, AudioOut, Client, ClientOptions, ClientStatus, Control, Frames, NotificationHandler, Port, PortId, PortSpec, ProcessHandler, ProcessScope};
 use tap::Pipe;
 
 use crate::config::spec::TopologySpec;
@@ -12,7 +12,7 @@ const FORMAT: Format =
 		if cfg!(target_endian = "big") { Format::PCM_BE_F32 }
 		else                           { Format::PCM_LE_F32 };
 
-pub struct Host;
+pub struct Host(Client);
 
 impl traits::Host for Host {
 	type Device = Device;
@@ -20,12 +20,17 @@ impl traits::Host for Host {
 
 
 	fn new() -> CpalResult<Self> {
-		Ok(Self)
+		let (client, mut status) = Client::new("cpal_host", ClientOptions::default())?;
+		
+		status.remove(ClientStatus::NAME_NOT_UNIQUE | ClientStatus::SERVER_STARTED); // we don't care about these
+		if !status.is_empty() {
+			bail!("todo")
+		}
+		
+		Ok(Self(client))
 	}
 
 	fn devices(&self, _filter: Option<Direction>) -> CpalResult<Vec<Self::Device>> {
-		let (_client, _status) = jack::Client::new("cpal_probe", ClientOptions::default())?;
-		
 		todo!()
 	}
 
@@ -35,26 +40,47 @@ impl traits::Host for Host {
 
 	fn create_stream_raw(
 		&self,
-		_device : Option<Self::Device>,
-		topology: Topology,
-		_config : StreamConfig,
-		data_cb : impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
+		_device  : Option<Self::Device>,
+		topology : Topology,
+		config   : StreamConfig,
+		data_cb  : impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
 		_error_cb: impl FnMut(CpalError) + Send + 'static
 	) -> CpalResult<Self::Stream> {
-		let (jack_client, _status) = jack::Client::new(todo2("stream_name"), ClientOptions::default())?;
-		
 		validate_flow_config(topology.input )?;
 		validate_flow_config(topology.output)?;
 		
+		let (client, status) = config
+			.name_hint
+			.as_ref()
+			.map_or(
+				("cpal_stream", ClientOptions::default()),
+				|name| (name, ClientOptions::USE_EXACT_NAME)
+			)
+			.pipe(|(name, opts)| Client::new(name, opts))?;
+		
+		if !status.is_empty() {
+			bail!("todo");
+		}
+		
 		let (in_, out) = topology.channel_counts();
 		
-		let input_ports  = register_ports::<AudioIn >(&jack_client, in_, "in" )?;
-		let output_ports = register_ports::<AudioOut>(&jack_client, out, "out")?;
+		let input_ports  = register_ports::<AudioIn >(&client, in_, "in" )?;
+		let output_ports = register_ports::<AudioOut>(&client, out, "out")?;
 		
-		let async_client = jack_client.activate_async(CpalNotificationHandler, CpalProcessHandler::new(data_cb, input_ports, output_ports))?;
+		let async_client = client.activate_async(CpalNotificationHandler, CpalProcessHandler::new(data_cb, input_ports, output_ports))?;
 		// todo: connect
 		
 		Ok(Stream(async_client))
+	}
+}
+
+impl traits::Suspend for Host {
+	fn suspend(&self) -> CpalResult<()> {
+		self.0.transport().stop()?.pipe(Ok)
+	}
+
+	fn resume(&self) -> CpalResult<()> {
+		self.0.transport().start()?.pipe(Ok)
 	}
 }
 
@@ -78,11 +104,10 @@ fn validate_flow_config(flow_config: Option<FlowConfig>) -> CpalResult<()> {
 	Ok(())
 }
 
-fn register_ports<PS: PortSpec + Default>(client: &jack::Client, count: usize, prefix: &str) -> Result<Vec<Port<PS>>, jack::Error> {
+fn register_ports<PS: PortSpec + Default>(client: &Client, count: usize, prefix: &str) -> Result<Vec<Port<PS>>, jack::Error> {
 	(0..count)
 		.map(|i| client.register_port(&format!("{prefix} {i}"), PS::default()))
 		.collect()
-	
 }
 
 pub struct Device {
@@ -96,6 +121,7 @@ impl traits::Device for Device {
 }
 
 #[expect(dead_code, reason = "todo")]
+#[derive(Debug)]
 pub struct Stream(jack::AsyncClient<CpalNotificationHandler, CpalProcessHandler>);
 
 impl traits::Stream for Stream {
@@ -114,45 +140,45 @@ impl traits::Stream for Stream {
 struct CpalNotificationHandler;
 
 impl NotificationHandler for CpalNotificationHandler {
-	fn thread_init(&self, _: &jack::Client) {}
+	fn thread_init(&self, _: &Client) {}
 
-	unsafe fn shutdown(&mut self, _status: jack::ClientStatus, _reason: &str) {}
+	unsafe fn shutdown(&mut self, _status: ClientStatus, _reason: &str) {}
 
-	fn freewheel(&mut self, _: &jack::Client, _is_freewheel_enabled: bool) {}
+	fn freewheel(&mut self, _: &Client, _is_freewheel_enabled: bool) {}
 
-	fn sample_rate(&mut self, _: &jack::Client, _srate: jack::Frames) -> jack::Control {
-		jack::Control::Continue
+	fn sample_rate(&mut self, _: &Client, _srate: Frames) -> Control {
+		Control::Continue
 	}
 
-	fn client_registration(&mut self, _: &jack::Client, _name: &str, _is_registered: bool) {}
+	fn client_registration(&mut self, _: &Client, _name: &str, _is_registered: bool) {}
 
-	fn port_registration(&mut self, _: &jack::Client, _port_id: jack::PortId, _is_registered: bool) {}
+	fn port_registration(&mut self, _: &Client, _port_id: PortId, _is_registered: bool) {}
 
 	fn port_rename(
 		&mut self,
-		_: &jack::Client,
-		_port_id: jack::PortId,
+		_: &Client,
+		_port_id: PortId,
 		_old_name: &str,
 		_new_name: &str,
-	) -> jack::Control {
-		jack::Control::Continue
+	) -> Control {
+		Control::Continue
 	}
 
 	fn ports_connected(
 		&mut self,
-		_: &jack::Client,
-		_port_id_a: jack::PortId,
-		_port_id_b: jack::PortId,
+		_: &Client,
+		_port_id_a: PortId,
+		_port_id_b: PortId,
 		_are_connected: bool,
 	) {
 	}
 
-	fn graph_reorder(&mut self, _: &jack::Client) -> jack::Control {
-		jack::Control::Continue
+	fn graph_reorder(&mut self, _: &Client) -> Control {
+		Control::Continue
 	}
 
-	fn xrun(&mut self, _: &jack::Client) -> jack::Control {
-		jack::Control::Continue
+	fn xrun(&mut self, _: &Client) -> Control {
+		Control::Continue
 	}
 }
 
@@ -179,13 +205,13 @@ impl CpalProcessHandler {
 }
 
 impl ProcessHandler for CpalProcessHandler {
-	fn process(&mut self, _: &jack::Client, scope: &ProcessScope) -> jack::Control {
+	fn process(&mut self, _: &Client, scope: &ProcessScope) -> Control {
 		let mut input_slices  = Vec::with_capacity_in(self.input_ports .len(), &self.input_alloc);
 		let mut output_slices = Vec::with_capacity_in(self.output_ports.len(), &self.output_alloc);
 		input_slices .extend(self.input_ports .iter    ().map(|port| port.as_slice    (scope).pipe(bytemuck::cast_slice    )));
 		output_slices.extend(self.output_ports.iter_mut().map(|port| port.as_mut_slice(scope).pipe(bytemuck::cast_slice_mut)));
 		
 		(self.data_callback)(&input_slices, &mut output_slices, todo2("cbi"));
-		jack::Control::Continue
+		Control::Continue
 	}
 }
