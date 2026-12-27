@@ -10,7 +10,6 @@ impl traits::Host for Host {
 	type Peer = Peer;
 	type Stream = Stream;
 
-
 	fn new() -> CpalResult<Self> {
 		todo!()
 	}
