@@ -63,6 +63,7 @@ impl Format {
 }
 
 impl Format {
+	#[must_use]
 	pub fn align(&self) -> usize {
 		todo!()
 	}

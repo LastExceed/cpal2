@@ -1,4 +1,4 @@
-#![allow(dead_code)]
+#![allow(dead_code, reason = "host dependent")]
 
 use std::alloc::{AllocError, Allocator, Global, Layout};
 use std::ops::{Deref, DerefMut};

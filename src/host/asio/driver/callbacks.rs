@@ -142,7 +142,7 @@ where
     }
     
     fn on_cb_sample_rate_did_change(&mut self, new_rate: f64) {
-        self.throw(anyhow!("ASIO driver changed the sample rate (to {new_rate})"))
+        self.throw(anyhow!("ASIO driver changed the sample rate (to {new_rate})"));
     }
     
     fn on_cb_asio_message(&mut self, selector: MessageSelector, value: i32, _message: *const c_void, _opt: *const f64) -> i32 {

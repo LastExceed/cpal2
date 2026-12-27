@@ -1,3 +1,5 @@
+#![allow(clippy::todo, clippy::empty_structs_with_brackets, reason = "todo")]
+
 pub mod config;
 pub mod host;
 pub mod sample;
@@ -38,7 +40,7 @@ pub type CpalResult<T> = anyhow::Result<T>;
 /// workaround until `#![feature(type_alias_impl_trait)]` is stabilized
 #[macro_export]
 macro_rules! data_cb_type {
-    () => { impl FnMut(&[&[u8]], &mut [&mut [u8]], &crate::CallbackInfo) + Send + 'static }
+    () => { impl FnMut(&[&[u8]], &mut [&mut [u8]], &$crate::CallbackInfo) + Send + 'static }
 }
 /// workaround until `#![feature(type_alias_impl_trait)]` is stabilized
 #[macro_export]
