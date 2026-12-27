@@ -37,7 +37,7 @@ pub mod pipewire;
     ),
     feature = "pulseaudio"
 ))]
-pub mod pulseaudio;
+pub mod pulse;
 
 #[cfg(all(windows, feature = "wasapi"))]
 pub mod wasapi;
