@@ -21,6 +21,11 @@ pub trait Host: Sized {
     ) -> CpalResult<Self::Stream>;
 }
 
+pub trait Suspend: Host {
+    fn suspend(&self) -> CpalResult<()>;
+    fn resume(&self) -> CpalResult<()>;
+}
+
 pub trait Device {
     // todo: id, desription, SR, chunk_size, hints
     fn topology(&self) -> CpalResult<TopologySpec>;
@@ -30,4 +35,8 @@ pub trait Stream {
     fn start(&mut self) -> CpalResult<()>;
     fn stop(&mut self) -> CpalResult<()>;
     fn now(&mut self) -> CpalResult<StreamInstant>;
+}
+
+pub trait Drain: Stream {
+    fn drain(&mut self) -> CpalResult<()>;
 }
