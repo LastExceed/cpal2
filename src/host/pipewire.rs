@@ -118,7 +118,7 @@ impl traits::Host for Host {
 		todo!()
 	}
 
-	fn create_client_raw(
+	fn create_stream_raw(
 		&self,
 		_device    : Option<Self::Device>,
 		topology   : Topology,

@@ -80,7 +80,7 @@ impl traits::Host for Host {
         })
     }
 
-    fn create_client_raw(
+    fn create_stream_raw(
         &self,
         device  : Option<Self::Device>,
         topology: Topology,

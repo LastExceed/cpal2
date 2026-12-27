@@ -11,7 +11,7 @@ pub trait Host: Sized {
     // todo: device_by_id
     fn default_device(&self, direction: Direction) -> CpalResult<Self::Device>;
 
-    fn create_client_raw(
+    fn create_stream_raw(
         &self,
         device  : Option<Self::Device>,
         topology: Topology,

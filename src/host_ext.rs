@@ -9,14 +9,14 @@ use crate::sample::{Format, Pcm};
 use crate::traits::Host;
 
 pub trait HostExt: Host {
-	fn create_client<Cap: for<'raw> Input<'raw>, Ren: for<'raw> Output<'raw>>(
+	fn create_stream<Cap: for<'raw> Input<'raw>, Ren: for<'raw> Output<'raw>>(
 		&mut self,
 		peer       : Option<Self::Device>,
         config     : StreamConfig,
         mut data_cb: impl FnMut(Cap, Ren, &CallbackInfo) + Send + 'static,
         error_cb   : impl FnMut(CpalError) + Send + 'static
 	) -> CpalResult<Self::Stream> {
-		self.create_client_raw(
+		self.create_stream_raw(
 			peer,
 			Topology { input: Cap::FLOW_CONFIG, output: Ren::FLOW_CONFIG },
 			config,

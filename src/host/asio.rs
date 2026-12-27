@@ -51,7 +51,7 @@ impl traits::Host for Host {
 		Err(anyhow!("ASIO does not have any notion of 'default' devices"))
 	}
 
-	fn create_client_raw(
+	fn create_stream_raw(
 		&self,
 		device  : Option<Self::Device>,
 		topology: Topology,
