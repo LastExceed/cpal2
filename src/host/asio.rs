@@ -136,7 +136,7 @@ impl traits::Peer for Peer {
 
 		TopologySpec {
 			input : get_ep_spec(channel_counts.in_, true )?,
-			output: get_ep_spec(channel_counts.out, false)?
+			output: get_ep_spec(channel_counts.out, false)?,
 		}
         .pipe(Ok)
 	}
