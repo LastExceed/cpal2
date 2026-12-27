@@ -125,15 +125,12 @@ impl traits::Device for Device {
 pub struct Stream(jack::AsyncClient<CpalNotificationHandler, CpalProcessHandler>);
 
 impl traits::Stream for Stream {
-	fn start(&mut self) -> CpalResult<()> {
-		todo!()
-	}
-	fn stop(&mut self) -> CpalResult<()> {
-		todo!()
-	}
-
 	fn now(&mut self) -> CpalResult<StreamInstant> {
-		todo!()
+		self.0
+			.as_client()
+			.frame_time()
+			.pipe(|_frames| todo2::<StreamInstant>(""))
+			.pipe(Ok)
 	}
 }
 

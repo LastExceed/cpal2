@@ -32,11 +32,14 @@ pub trait Device {
 }
 
 pub trait Stream {
-    fn start(&mut self) -> CpalResult<()>;
-    fn stop(&mut self) -> CpalResult<()>;
     fn now(&mut self) -> CpalResult<StreamInstant>;
 }
 
-pub trait Drain: Stream {
+pub trait Pause: Stream {
+    fn start(&mut self) -> CpalResult<()>;
+    fn pause(&mut self) -> CpalResult<()>;
+}
+
+pub trait Drain: Pause {
     fn drain(&mut self) -> CpalResult<()>;
 }

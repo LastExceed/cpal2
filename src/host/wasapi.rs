@@ -25,7 +25,6 @@ use self::os::bindings::MediaDevice;
 use self::os::WindowsResult;
 use self::processing::StreamState::{Exit, Halted, Running};
 use self::processing::scratch_buffer::ScratchBuffer;
-use self::processing::Shared;
 use self::utils::{activate_audio_interface, create_waveformat};
 
 const SUPPORTED_FORMATS: [Format; 6] = [
@@ -118,7 +117,7 @@ impl traits::Host for Host {
                 AutoRouted  => Some(register_device_change_callback(direction, &error_cb)?),
                 Specific(_) => None
             },
-            shared: Shared {
+            shared: processing::Shared {
                 audio_clock : audio_client.get_audioclock()?,
                 audio_client,
                 stream_state: Mutex::new(Halted),
@@ -190,21 +189,9 @@ impl traits::Device for Device {
     }
 }
 
-pub struct Stream(Arc<Shared>);
+pub struct Stream(Arc<processing::Shared>);
 
 impl traits::Stream for Stream {
-    fn start(&mut self) -> CpalResult<()> {
-        *self.0.stream_state.lock() = Running;
-        self.0.audio_client.start_stream()?;
-        Ok(())
-    }
-
-    fn stop(&mut self) -> CpalResult<()> {
-        self.0.audio_client.stop_stream()?;
-        *self.0.stream_state.lock() = Halted;
-        Ok(())
-    }
-
     fn now(&mut self) -> CpalResult<StreamInstant> {
         self.0
             .audio_clock
@@ -212,6 +199,20 @@ impl traits::Stream for Stream {
             .1
             .pipe(|_hns| todo2::<StreamInstant>(""))
             .pipe(Ok)
+    }
+}
+
+impl traits::Pause for Stream {
+    fn start(&mut self) -> CpalResult<()> {
+        *self.0.stream_state.lock() = Running;
+        self.0.audio_client.start_stream()?;
+        Ok(())
+    }
+
+    fn pause(&mut self) -> CpalResult<()> {
+        self.0.audio_client.stop_stream()?;
+        *self.0.stream_state.lock() = Halted;
+        Ok(())
     }
 }
 

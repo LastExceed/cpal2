@@ -14,7 +14,7 @@ use crate::config::DataLayout::Planar;
 use crate::config::{StreamConfig, Topology};
 use crate::config::spec::{FlowSpec, MultiChannelSpec, TopologySpec};
 use crate::sample::Format;
-use crate::{CallbackInfo, CpalResult, Direction, StreamInstant, data_cb_type, error_cb_type, traits};
+use crate::{CpalResult, Direction, StreamInstant, data_cb_type, error_cb_type, todo2, traits};
 
 use self::driver::FriendlyHandle;
 use self::driver::callbacks::{Slices, Callbacks};
@@ -149,16 +149,21 @@ pub struct Stream {
 }
 
 impl traits::Stream for Stream {
+	fn now(&mut self) -> CpalResult<StreamInstant> {
+		self.driver
+			.sample_position()?
+			.pipe(|_| todo2::<StreamInstant>(""))
+			.pipe(Ok)
+	}
+}
+
+impl traits::Pause for Stream {
 	fn start(&mut self) -> CpalResult<()> {
 		self.driver.start()
 	}
 
-	fn stop(&mut self) -> CpalResult<()> {
+	fn pause(&mut self) -> CpalResult<()> {
 		self.driver.stop()
-	}
-
-	fn now(&mut self) -> CpalResult<StreamInstant> {
-		todo!()
 	}
 }
 

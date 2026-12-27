@@ -212,19 +212,21 @@ pub struct Stream {
 }
 
 impl traits::Stream for Stream {
+	fn now(&mut self) -> CpalResult<StreamInstant> {
+		todo!()
+	}
+}
+
+impl traits::Pause for Stream {
 	fn start(&mut self) -> CpalResult<()> {
 		let _guard = self.thread_loop.lock();
 		self.stream.set_active(true)?;
 		Ok(())
 	}
 
-	fn stop(&mut self) -> CpalResult<()> {
+	fn pause(&mut self) -> CpalResult<()> {
 		let _guard = self.thread_loop.lock();
 		self.stream.set_active(false)?;
 		Ok(())
-	}
-
-	fn now(&mut self) -> CpalResult<StreamInstant> {
-		todo!()
 	}
 }

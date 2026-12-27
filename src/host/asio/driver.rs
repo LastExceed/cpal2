@@ -1,6 +1,6 @@
 use anyhow::bail;
 use azo::driver::{Driver, Proxy};
-use azo::dto::{BufferSize, ChannelCounts, ChannelId, ChannelInfoResponse};
+use azo::dto::{BufferSize, ChannelCounts, ChannelId, ChannelInfoResponse, SamplePosition};
 use azo::Host as AzoHost;
 use azo::sys::Callbacks;
 use azo::windows_core::GUID;
@@ -121,6 +121,12 @@ impl FriendlyHandle {
         self.0
             .stop()
             .decorate(&self.0, stringify!(Driver::stop))
+    }
+    
+    pub fn sample_position(&self) -> CpalResult<SamplePosition> {
+        self.0
+            .sample_position()
+            .decorate(&self.0, stringify!(Driver::sample_position))
     }
     
     pub unsafe fn create_buffers(

@@ -1,7 +1,9 @@
+use std::sync::Arc;
+
 use anyhow::bail;
 use tap::Pipe;
 use web_sys::wasm_bindgen::closure::Closure;
-use web_sys::{AudioContext, AudioProcessingEvent};
+use web_sys::{AudioContext, AudioProcessingEvent, ScriptProcessorNode};
 use web_sys::wasm_bindgen::{JsCast, JsValue};
 
 use crate::config::spec::TopologySpec;
@@ -14,7 +16,7 @@ fn js_error(_js: JsValue) -> CpalError {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Host(AudioContext);
+pub struct Host(Arc<AudioContext>);
 
 impl traits::Host for Host {
 	type Device = Device;
@@ -22,8 +24,10 @@ impl traits::Host for Host {
 
 	fn new() -> CpalResult<Self> {
 		AudioContext::new()
-			.map(Self)
-			.map_err(js_error)
+			.map_err(js_error)?
+    		.pipe(Arc::new)
+			.pipe(Self)
+			.pipe(Ok)
 	}
 
 	fn devices(&self, _filter: Option<Direction>) -> CpalResult<Vec<Self::Device>> {
@@ -89,7 +93,13 @@ impl traits::Host for Host {
 		
 		node.set_onaudioprocess(Some(closure.as_ref().unchecked_ref()));
 		
-		todo!()
+		
+		
+		Ok(Stream {
+			context: Arc::clone(&self.0),
+			node,
+			_closure: closure,
+		})
 	}
 }
 
@@ -124,6 +134,22 @@ fn create_muts<'scratch, 'alloc>(scratch: &'scratch mut [Vec<f32>], alloc: &'all
 	muts
 }
 
+impl traits::Suspend for Host {
+	fn suspend(&self) -> CpalResult<()> {
+		self.0
+			.suspend()
+			.map(|_promise| todo2::<()>(""))
+			.map_err(js_error)
+	}
+
+	fn resume(&self) -> CpalResult<()> {
+		self.0
+			.resume()
+			.map(|_promise| todo2::<()>(""))
+			.map_err(js_error)
+	}
+}
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Device;
 
@@ -135,19 +161,14 @@ impl traits::Device for Device {
 
 #[derive(Debug)]
 pub struct Stream {
-	
+	context: Arc<AudioContext>,
+	node: ScriptProcessorNode,
+	_closure: ScopedClosure<'static, dyn FnMut(AudioProcessingEvent)>
 }
 
 impl traits::Stream for Stream {
-	fn start(&mut self) -> CpalResult<()> {
-		todo!()
-	}
-
-	fn stop(&mut self) -> CpalResult<()> {
-		todo!()
-	}
-
 	fn now(&mut self) -> CpalResult<StreamInstant> {
+		_ = self.context.current_time();
 		todo!()
 	}
 }

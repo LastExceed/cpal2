@@ -35,6 +35,16 @@ impl traits::Host for Host {
 	}
 }
 
+impl traits::Suspend for Host {
+	fn suspend(&self) -> CpalResult<()> {
+		todo!()
+	}
+
+	fn resume(&self) -> CpalResult<()> {
+		todo!()
+	}
+}
+
 pub struct Device {
 	
 }
@@ -50,15 +60,23 @@ pub struct Stream {
 }
 
 impl traits::Stream for Stream {
+	fn now(&mut self) -> CpalResult<StreamInstant> {
+		todo!()
+	}
+}
+
+impl traits::Pause for Stream {
 	fn start(&mut self) -> CpalResult<()> {
 		todo!()
 	}
 
-	fn stop(&mut self) -> CpalResult<()> {
+	fn pause(&mut self) -> CpalResult<()> {
 		todo!()
 	}
+}
 
-	fn now(&mut self) -> CpalResult<StreamInstant> {
+impl traits::Drain for Stream {
+	fn drain(&mut self) -> CpalResult<()> {
 		todo!()
 	}
 }

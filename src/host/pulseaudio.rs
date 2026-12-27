@@ -197,6 +197,12 @@ pub enum Stream {
 }
 
 impl traits::Stream for Stream {
+	fn now(&mut self) -> CpalResult<StreamInstant> {
+		todo!()
+	}
+}
+
+impl traits::Pause for Stream {
 	fn start(&mut self) -> CpalResult<()> {
 		match self {
 		    Stream::Record  (  record_stream) =>   record_stream.uncork().block_on()?,
@@ -206,17 +212,13 @@ impl traits::Stream for Stream {
 		Ok(())
 	}
 
-	fn stop(&mut self) -> CpalResult<()> {
+	fn pause(&mut self) -> CpalResult<()> {
 		match self {
 		    Stream::Record  (  record_stream) =>   record_stream.cork().block_on()?,
 		    Stream::Playback(playback_stream) => playback_stream.cork().block_on()?,
 		}
 		
 		Ok(())
-	}
-
-	fn now(&mut self) -> CpalResult<StreamInstant> {
-		todo!()
 	}
 }
 
