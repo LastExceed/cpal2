@@ -1,13 +1,12 @@
 mod utils;
 
-use anyhow::bail;
 use parking_lot::Mutex;
 use pipewire::registry::Listener;
 use pipewire::types::ObjectType;
-use crate::{CallbackInfo, CpalError, CpalResult, Direction as CpalDirection, StreamInstant, traits, todo2};
-use crate::config::{StreamConfig, Topology};
+use crate::{CallbackInfo, CpalError, CpalResult, StreamInstant, traits, todo2};
+use crate::config::{FlowConfig, StreamConfig};
 use crate::config::DataLayout::{Interleaved, Planar};
-use crate::config::spec::TopologySpec;
+use crate::config::spec::FlowSpec;
 use crate::utils::PreAlloc;
 use crate::utils::SendSync;
 use pipewire::context::ContextRc;
@@ -59,8 +58,78 @@ pub struct Host {
 	core: SendSync<CoreRc>
 }
 
+impl Host {
+	fn create_stream<const INPUT: bool>(
+		&self,
+		flow_config: Option<FlowConfig>,
+		config     : StreamConfig,
+		mut data_cb: impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
+		_error_cb  : impl FnMut(CpalError) + Send + 'static
+	) -> CpalResult<Stream> {
+		let Some(flow_config) = flow_config
+		else {
+			todo!("check if pipewire supports phantom streams")
+		};
+		
+		let n_channels = flow_config.channel_count().get() as _;
+		let (frame_width, n_lanes) = match flow_config.data_layout() {
+			Some(Interleaved) => (n_channels, 1),
+			Some(Planar)      => (1, n_channels),
+			None              => (1, 1)
+		};
+		let frame_size = frame_width * flow_config.sample_format.align();
+		let pre_alloc  = PreAlloc::new(n_lanes);
+		
+		let _guard   = self.thread_loop.lock();
+		let stream   = StreamRc::new(self.core.deref().clone(), todo2("stream name"), PropertiesBox::default())?;
+		let listener = stream
+			.add_local_listener()
+			.process(move |stream, &mut ()| {
+				let mut buffer = stream.dequeue_buffer().unwrap();
+				let     datas  = buffer.datas_mut();
+				
+				if INPUT {
+					let mut vec = Vec::with_capacity_in(n_lanes, &pre_alloc);
+					
+					for data in datas {
+						let size = data.chunk().size() as usize;
+						vec.push(&data.data().unwrap()[..size]);
+					}
+					
+					data_cb(&vec, &mut [], todo2("cbi"));
+				} else {
+					let mut vec = Vec::with_capacity_in(n_lanes, &pre_alloc);
+					
+					for data in datas {
+						utils::configure_output_stream_chunk(data, frame_size);
+						vec.push(data.data().unwrap());
+					}
+					
+					data_cb(&[], &mut vec, todo2("cbi"));
+				}
+			})
+			.register()?;
+		
+		let bytes = utils::make_stream_params(&flow_config, config.sample_rate);
+		let param = Pod::from_bytes(&bytes).unwrap();
+		
+		stream.connect(
+			if INPUT { PwDirection::Input } else { PwDirection::Output },
+			None,
+			StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS | StreamFlags::RT_PROCESS,
+			&mut [param],
+		)?;
+
+		Stream {
+			thread_loop: Arc::clone(&self.thread_loop),
+			stream     : SendSync(stream),
+			_listener  : SendSync(listener),
+		}
+		.pipe(Ok)
+	}
+}
+
 impl traits::Host for Host {
-	type Peer = Peer;
 	type Stream = Stream;
 
 	fn new() -> CpalResult<Self> {
@@ -109,99 +178,52 @@ impl traits::Host for Host {
 		}
 		.pipe(Ok)
 	}
+}
 
-	fn peers(&self, _filter: Option<CpalDirection>) -> CpalResult<Vec<Self::Peer>> {
+impl traits::Simplex for Host {
+	type Source = Peer;
+	type Sink = Peer;
+
+	fn sources(&self) -> CpalResult<Vec<Self::Source>> {
 		todo!()
 	}
-
-	fn default_peer(&self, _direction: CpalDirection) -> CpalResult<Self::Peer> {
+	
+	fn sinks(&self) -> CpalResult<Vec<Self::Sink>> {
 		todo!()
 	}
-
-	fn create_stream_raw(
-		&self,
-		_peer    : Option<Self::Peer>,
-		topology   : Topology,
-		config     : StreamConfig,
-		mut data_cb: impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
-		_error_cb  : impl FnMut(CpalError) + Send + 'static
-	) -> CpalResult<Self::Stream> {
-		let (is_input, flow_config) = match topology {
-			Topology { input: Some(_  ), output: Some(_  ) } => bail!("Pipewire is not duplex capable"),
-			Topology { input: Some(in_), output: None      } => (true , in_),
-			Topology { input: None     , output: Some(out) } => (false, out),
-			Topology { input: None     , output: None      } => bail!("Pipewire does not support phantom streams"),
-		};
-		
-		let n_channels = flow_config.channel_count().get() as _;
-		let (frame_width, n_lanes) = match flow_config.data_layout() {
-			Some(Interleaved) => (n_channels, 1),
-			Some(Planar)      => (1, n_channels),
-			None              => (1, 1)
-		};
-		let frame_size = frame_width * flow_config.sample_format.align();
-		let pre_alloc  = PreAlloc::new(n_lanes);
-		
-		let _guard   = self.thread_loop.lock();
-		let stream   = StreamRc::new(self.core.deref().clone(), todo2("stream name"), PropertiesBox::default())?;
-		let listener = stream
-			.add_local_listener()
-			.process(move |stream, &mut ()| {
-				let mut buffer = stream.dequeue_buffer().unwrap();
-				let     datas  = buffer.datas_mut();
-				
-				if is_input {
-					let mut vec = Vec::with_capacity_in(n_lanes, &pre_alloc);
-					
-					for data in datas {
-						let size = data.chunk().size() as usize;
-						vec.push(&data.data().unwrap()[..size]);
-					}
-					
-					data_cb(&vec, &mut [], todo2("cbi"));
-				} else {
-					let mut vec = Vec::with_capacity_in(n_lanes, &pre_alloc);
-					
-					for data in datas {
-						utils::configure_output_stream_chunk(data, frame_size);
-						vec.push(data.data().unwrap());
-					}
-					
-					data_cb(&[], &mut vec, todo2("cbi"));
-				}
-			})
-			.register()?;
-		
-		let bytes = utils::make_stream_params(&flow_config, config.sample_rate);
-		let param = Pod::from_bytes(&bytes).unwrap();
-		
-		stream.connect(
-			if is_input { PwDirection::Input } else { PwDirection::Output },
-			None,
-			StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS | StreamFlags::RT_PROCESS,
-			&mut [param],
-		)?;
-
-		Stream {
-			thread_loop: Arc::clone(&self.thread_loop),
-			stream     : SendSync(stream),
-			_listener  : SendSync(listener),
+	
+	fn create_input_stream(
+			&self,
+			peer    : Option<Self::Source>,
+			flow    : Option<crate::config::FlowConfig>,
+			config  : StreamConfig,
+			data_cb : impl FnMut(&[&[u8]], &CallbackInfo) + Send + 'static,
+			error_cb: impl FnMut(CpalError) + Send + 'static
+		) -> CpalResult<Self::Stream> {
+			todo!()
 		}
-		.pipe(Ok)
-	}
+	
+	fn create_output_stream(
+			&self,
+			peer    : Option<Self::Sink>,
+			flow    : Option<crate::config::FlowConfig>,
+			config  : StreamConfig,
+			data_cb : impl FnMut(&mut [&mut [u8]], &CallbackInfo) + Send + 'static,
+			error_cb: impl FnMut(CpalError) + Send + 'static
+		) -> CpalResult<Self::Stream> {
+			todo!()
+		}
+
+	
 }
 
 pub struct Peer {
 	
 }
 
-impl traits::Peer for Peer {
-	fn topology(&self) -> CpalResult<TopologySpec> {
-		TopologySpec {
-			input: None,
-			output: None,
-		}
-		.pipe(Ok)
+impl<const INPUT: bool> traits::Flow<INPUT> for Peer {
+	fn flow(&self) -> CpalResult<Option<FlowSpec>> {
+		todo!()
 	}
 }
 

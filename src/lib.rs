@@ -4,7 +4,7 @@ pub mod config;
 pub mod host;
 pub mod sample;
 pub mod traits;
-pub mod host_ext;
+pub mod ext;
 mod utils;
 
 fn todo2<T>(_s: &str) -> T {
@@ -15,8 +15,6 @@ fn todo2<T>(_s: &str) -> T {
 // 	todo!()
 // }
 
-use crate::config::{StreamConfig, Topology};
-
 pub type ChannelCount = usize;
 pub type SampleRate   = u32;
 pub type SampleCount  = usize;
@@ -26,13 +24,6 @@ pub type FrameCount   = usize;
 pub struct CallbackInfo; // todo
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct StreamInstant; // todo
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Direction {
-	Input,
-	Output,
-	Duplex
-}
 
 pub type CpalError = anyhow::Error;
 pub type CpalResult<T> = anyhow::Result<T>;

@@ -1,7 +1,7 @@
 use std::ffi::CString;
 use std::num::NonZeroU16;
 
-use anyhow::{anyhow, bail};
+use anyhow::bail;
 use pollster::FutureExt;
 use pulseaudio::protocol::sample_spec::MAX_CHANNELS;
 use pulseaudio::{AsPlaybackSource, Client, PlaybackStream, RecordStream};
@@ -10,9 +10,9 @@ use pulseaudio::protocol::{DEFAULT_SINK, DEFAULT_SOURCE, PlaybackStreamParams, R
 use tap::Pipe;
 
 use crate::config::DataLayout::Interleaved;
-use crate::config::spec::{FlowSpec, MultiChannelSpec, TopologySpec};
-use crate::config::{StreamConfig, Topology};
-use crate::{CallbackInfo, CpalError, CpalResult, Direction, StreamInstant, todo2, traits};
+use crate::config::spec::{FlowSpec, MultiChannelSpec};
+use crate::config::{FlowConfig, StreamConfig};
+use crate::{CallbackInfo, CpalError, CpalResult, StreamInstant, todo2, traits};
 use pulseaudio::protocol::SampleFormat as PulseFormat;
 use crate::sample::Format as CpalFormat;
 
@@ -35,9 +35,7 @@ const SUPPORTED_FORMATS: [CpalFormat; 13] = [
 pub struct Host(Client);
 
 impl traits::Host for Host {
-	type Peer = Peer;
 	type Stream = Stream;
-
 
 	fn new() -> CpalResult<Self> {
 		"cpal"
@@ -47,147 +45,156 @@ impl traits::Host for Host {
 			.pipe(Self)
 			.pipe(Ok)
 	}
-
-	fn peers(&self, filter: Option<Direction>) -> CpalResult<Vec<Self::Peer>> {
-		if filter == Some(Direction::Duplex) {
-			bail!("PulseAudio is not duplex capable");
-		}
-
-		let mut peers = vec![];
-
-		if matches!(filter, None | Some(Direction::Input)) {
-			self.0
-				.list_sources()
-				.block_on()?
-				.into_iter()
-				.map(Peer::Source)
-				.pipe(|sources| peers.extend(sources));
-		}
-
-		if matches!(filter, None | Some(Direction::Output)) {
-			self.0
-				.list_sinks()
-				.block_on()?
-				.into_iter()
-				.map(Peer::Sink)
-				.pipe(|sources| peers.extend(sources));
-		}
-
-		Ok(peers)
+}
+impl traits::Simplex for Host {
+	type Source = SourceInfo;
+	type Sink   = SinkInfo;
+	
+	fn sources(&self) -> CpalResult<Vec<Self::Source>> {
+		self.0
+			.list_sources()
+			.block_on()?
+			.pipe(Ok)
 	}
-
-	fn default_peer(&self, direction: Direction) -> CpalResult<Self::Peer> {
-		match direction {
-		    Direction::Input => self.0
-				.source_info_by_name(DEFAULT_SOURCE.to_owned())
-				.block_on()?
-				.pipe(Peer::Source)
-				.pipe(Ok),
-		    Direction::Output => self.0
-				.sink_info_by_name(DEFAULT_SINK.to_owned())
-				.block_on()?
-				.pipe(Peer::Sink)
-				.pipe(Ok),
-		    Direction::Duplex => Err(anyhow!("PulseAudio is not duplex capable")),
-		}
+	
+	fn sinks(&self) -> CpalResult<Vec<Self::Sink>> {
+		self.0
+			.list_sinks()
+			.block_on()?
+			.pipe(Ok)
 	}
-
-	fn create_stream_raw(
+	
+	fn create_input_stream(
 		&self,
-		peer       : Option<Self::Peer>,
-		topology   : Topology,
+		peer       : Option<Self::Source>,
+		flow       : Option<FlowConfig>,
 		config     : StreamConfig,
-		mut data_cb: impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
+		mut data_cb: impl FnMut(&[&[u8]], &CallbackInfo) + Send + 'static,
 		_error_cb  : impl FnMut(CpalError) + Send + 'static
 	) -> CpalResult<Self::Stream> {
-
-		let (is_input, flow_config) = match topology {
-			Topology { input: Some(_)     , output: Some(_)      } => bail!("PulseAudio is not duplex capable"),
-			Topology { input: Some(ep_cfg), output: None         } => (true, ep_cfg),
-			Topology { input: None        , output: Some(output) } => (false, output),
-			Topology { input: None        , output: None         } => bail!("PulseAudio does not support phantom streams")
+		let Some(flow_config) = flow
+		else {
+			todo!("does PulseAudio support phantom streams?");
 		};
 
 		let sample_spec = SampleSpec {
 		    format: flow_config.sample_format.into(),
 		    channels: flow_config.channel_count().get() as _,
-		    sample_rate: config.sample_rate.ok_or(anyhow!("PulseAudio does not support implicit sample rate"))? as _,
+		    sample_rate: config.sample_rate.unwrap_or(todo2("default SR")) as _,
 		};
 		let channel_map = todo2("channel map");
 		let buffer_attr = todo2("buffer size");
 		let flags = StreamFlags {
-		      start_corked: true,
-		      ..Default::default()
-		  };
+		    start_corked: true,
+		    ..Default::default()
+		};
+		
+		let params = RecordStreamParams {
+			sample_spec,
+			channel_map,
+			source_index: peer.map(|info| info.index),
+			buffer_attr,
+			flags,
+			..Default::default()
+		};
 
-		if is_input {
-			let params = RecordStreamParams {
-			    sample_spec,
-			    channel_map,
-			    source_index: match peer {
-				    Some(Peer::Source(source)) => Some(source.index),
-					Some(Peer::Sink(_))        => bail!("cannot record a sink"),
-				    None                         => None,
-				},
-			    buffer_attr,
-			    flags,
-				..Default::default()
-			};
+		let callback = move |buf: &[u8]| {
+			data_cb(&[buf], todo2("cbi"));
+		};
 
-			let callback = move |buf: &[u8]| {
-				data_cb(&[buf], &mut [], todo2("cbi"));
-			};
+		self.0
+			.create_record_stream(params, callback)
+			.block_on()?
+			.pipe(Stream::Record)
+			.pipe(Ok)
+	}
+	
+	fn create_output_stream(
+		&self,
+		peer       : Option<Self::Sink>,
+		flow       : Option<FlowConfig>,
+		config     : StreamConfig,
+		mut data_cb: impl FnMut(&mut [&mut [u8]], &CallbackInfo) + Send + 'static,
+		_error_cb  : impl FnMut(CpalError) + Send + 'static
+	) -> CpalResult<Self::Stream> {
+		let Some(flow_config) = flow
+		else {
+			todo!("does PulseAudio support phantom streams?");
+		};
 
-			self.0
-				.create_record_stream(params, callback)
-				.block_on()?
-				.pipe(Stream::Record)
-		} else {
-			let params = PlaybackStreamParams {
-			    sample_spec,
-			    channel_map,
-			    sink_index: match peer {
-				    Some(Peer::Source(_))  => bail!("cannot play on a source"),
-					Some(Peer::Sink(sink)) => Some(sink.index),
-				    None                     => None,
-				},
-			    buffer_attr,
-			    flags,
-				..Default::default()
-			};
-			
-			let callback = move |buf: &mut [u8]| {
-				data_cb(&[], &mut [buf], todo2("cbi"));
-				buf.len()
-			};
+		let sample_spec = SampleSpec {
+		    format: flow_config.sample_format.into(),
+		    channels: flow_config.channel_count().get() as _,
+		    sample_rate: config.sample_rate.unwrap_or(todo2("default SR")) as _,
+		};
+		let channel_map = todo2("channel map");
+		let buffer_attr = todo2("buffer size");
+		let flags = StreamFlags {
+		    start_corked: true,
+		    ..Default::default()
+		};
+		
+		let params = PlaybackStreamParams {
+			sample_spec,
+			channel_map,
+			sink_index: peer.map(|info| info.index),
+			buffer_attr,
+			flags,
+			..Default::default()
+		};
+		
+		let callback = move |buf: &mut [u8]| {
+			data_cb(&mut [buf], todo2("cbi"));
+			buf.len()
+		};
 
-			self.0
-				.create_playback_stream(params, callback.as_playback_source())
-				.block_on()?
-				.pipe(Stream::Playback)
-		}.pipe(Ok)
+		self.0
+			.create_playback_stream(params, callback.as_playback_source())
+			.block_on()?
+			.pipe(Stream::Playback)
+			.pipe(Ok)
 	}
 }
 
-pub enum Peer {
-	Source(SourceInfo),
-	Sink(SinkInfo)
+impl traits::DefaultPeers for Host {
+	fn default_source(&self) -> CpalResult<Self::Source> {
+		self.0
+			.source_info_by_name(DEFAULT_SOURCE.to_owned())
+			.block_on()?
+			.pipe(Ok)
+	}
+
+	fn default_sink(&self) -> CpalResult<Self::Sink  > {
+		self.0
+			.sink_info_by_name(DEFAULT_SINK.to_owned())
+			.block_on()?
+			.pipe(Ok)
+	}
 }
 
-impl traits::Peer for Peer {
-	fn topology(&self) -> CpalResult<TopologySpec> {		
-		let flow_config = FlowSpec {
-			sample_formats: SUPPORTED_FORMATS.into(),
-			multi_channel : Some(MultiChannelSpec {
-				additional_channels: NonZeroU16::new(MAX_CHANNELS as u16 - 1).unwrap(),
-				data_layouts       : Interleaved.into()
-			})
-		};
-		
-		match self {
-			Self::Source(_) => TopologySpec { input: Some(flow_config), output: None },
-			Self::Sink(_)   => TopologySpec { input: None, output: Some(flow_config) }
-		}.pipe(Ok)
+impl traits::Flow<true> for SourceInfo {
+	fn flow(&self) -> CpalResult<Option<FlowSpec>> {
+		default_flow_spec()
+			.pipe(Some)
+			.pipe(Ok)
+	}
+}
+
+impl traits::Flow<false> for SinkInfo {
+	fn flow(&self) -> CpalResult<Option<FlowSpec>> {
+		default_flow_spec()
+			.pipe(Some)
+			.pipe(Ok)
+	}
+}
+
+fn default_flow_spec() -> FlowSpec {
+	FlowSpec {
+		sample_formats: SUPPORTED_FORMATS.into(),
+		multi_channel : Some(MultiChannelSpec {
+			additional_channels: NonZeroU16::new(MAX_CHANNELS as u16 - 1).unwrap(),
+			data_layouts       : Interleaved.into()
+		})
 	}
 }
 

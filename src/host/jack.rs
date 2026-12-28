@@ -3,45 +3,37 @@ use jack::{AudioIn, AudioOut, Client, ClientOptions, ClientStatus, Control, Fram
 use tap::Pipe;
 
 use crate::config::spec::TopologySpec;
-use crate::config::{StreamConfig, DataLayout, FlowConfig, Topology};
+use crate::config::{StreamConfig, DataLayout, FlowConfig, TopologyConfig};
 use crate::sample::Format;
 use crate::utils::PreAlloc;
-use crate::{CallbackInfo, CpalError, CpalResult, Direction, StreamInstant, data_cb_type, todo2, traits};
+use crate::{CallbackInfo, CpalError, CpalResult, StreamInstant, data_cb_type, todo2, traits};
 
 const FORMAT: Format =
 		if cfg!(target_endian = "big") { Format::PCM_BE_F32 }
 		else                           { Format::PCM_LE_F32 };
 
+#[derive(Debug)]
 pub struct Host(Client);
 
 impl traits::Host for Host {
-	type Peer = Peer;
 	type Stream = Stream;
 
-
 	fn new() -> CpalResult<Self> {
-		let (client, mut status) = Client::new("cpal_host", ClientOptions::default())?;
-		
-		status.remove(ClientStatus::NAME_NOT_UNIQUE | ClientStatus::SERVER_STARTED); // we don't care about these
-		if !status.is_empty() {
-			bail!("todo")
-		}
-		
-		Ok(Self(client))
+		todo!()
 	}
+}
 
-	fn peers(&self, _filter: Option<Direction>) -> CpalResult<Vec<Self::Peer>> {
+impl traits::Duplex for Host {
+	type Peer = Peer;
+
+	fn peers(&self) -> CpalResult<Vec<Self::Peer>> {
 		todo!()
 	}
 
-	fn default_peer(&self, _direction: Direction) -> CpalResult<Self::Peer> {
-		todo!()
-	}
-
-	fn create_stream_raw(
+	fn create_duplex_stream(
 		&self,
 		_peer  : Option<Self::Peer>,
-		topology : Topology,
+		topology : TopologyConfig,
 		config   : StreamConfig,
 		data_cb  : impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
 		_error_cb: impl FnMut(CpalError) + Send + 'static
@@ -110,17 +102,15 @@ fn register_ports<PS: PortSpec + Default>(client: &Client, count: usize, prefix:
 		.collect()
 }
 
-pub struct Peer {
-	
-}
+#[derive(Debug)]
+pub struct Peer;
 
-impl traits::Peer for Peer {
+impl traits::Topology for Peer {
 	fn topology(&self) -> CpalResult<TopologySpec> {
 		todo!()
 	}
 }
 
-#[expect(dead_code, reason = "todo")]
 #[derive(Debug)]
 pub struct Stream(jack::AsyncClient<CpalNotificationHandler, CpalProcessHandler>);
 

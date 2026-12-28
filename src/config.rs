@@ -21,12 +21,12 @@ pub struct StreamConfig {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Topology {
+pub struct TopologyConfig {
 	pub input : Option<FlowConfig>,
 	pub output: Option<FlowConfig>
 }
 
-impl Topology {
+impl TopologyConfig {
 	#[must_use]
 	pub fn channel_counts(&self) -> (usize, usize) {
 		let in_ = self.input .as_ref().map_or(0, |ep| ep.channel_count().get() as usize);

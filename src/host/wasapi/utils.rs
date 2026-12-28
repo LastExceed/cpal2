@@ -2,40 +2,23 @@ use crate::config::DataLayout::Planar;
 use crate::config::FlowConfig;
 use crate::sample::{BitSignificance, Format, Pcm};
 use crate::utils::SendSync;
-use crate::{CpalError, Direction as CpalDirection, SampleRate};
+use crate::{CpalError, SampleRate};
 use std::mem::MaybeUninit;
 use std::time::Duration;
-use anyhow::{anyhow, bail};
+use anyhow::bail;
 use tap::Pipe;
-use wasapi::{Direction as WasapiDirection, SampleType, WaveFormat};
+use wasapi::{SampleType, WaveFormat};
 use super::os::{Event, WindowsResult};
 use super::os::bindings::{ActivateAudioInterfaceAsync, E_POINTER, HANDLE, IActivateAudioInterfaceAsyncOperation, IActivateAudioInterfaceCompletionHandler, IActivateAudioInterfaceCompletionHandler_Impl, IAudioClient, SetEvent };
 use windows_core::{HRESULT, PCWSTR, Param, Ref, implement};
 
 pub type WasapiRsError = wasapi::WasapiError;
 
-impl From<WasapiDirection> for CpalDirection {
-    fn from(value: WasapiDirection) -> Self {
-        match value {
-            WasapiDirection::Capture => Self::Input,
-            WasapiDirection::Render  => Self::Output
-        }
-    }
-}
+pub fn create_waveformat(flow_config: Option<FlowConfig>, sample_rate: SampleRate) -> Result<WaveFormat, CpalError> {
+    let Some(flow_config) = flow_config else {
+        bail!("WASAPI does not support phantom streams")
+    };
 
-impl TryFrom<CpalDirection> for WasapiDirection {
-    type Error = CpalError;
-
-    fn try_from(value: CpalDirection) -> Result<Self, Self::Error> {
-        match value {
-            CpalDirection::Input  => Ok(Self::Capture),
-            CpalDirection::Output => Ok(Self::Render),
-            CpalDirection::Duplex => Err(anyhow!("WASAPI is not duplex capable")),
-        }
-    }
-}
-
-pub fn create_waveformat(flow_config: FlowConfig, sample_rate: SampleRate) -> Result<WaveFormat, CpalError> {
     if flow_config.data_layout() == Some(Planar) {
         bail!("WASAPI does not support planar streams");
     }
@@ -63,7 +46,7 @@ pub fn create_waveformat(flow_config: FlowConfig, sample_rate: SampleRate) -> Re
             
             (SampleType::Int, subset.map(|subset| subset.data_bits as usize))
         },
-        Pcm::Float { .. } => (SampleType::Float, None),
+        Pcm::Float { .. }  => (SampleType::Float, None),
         Pcm::Companding(_) => bail!("TODO: wasapi-rs limitation"),
     };
     

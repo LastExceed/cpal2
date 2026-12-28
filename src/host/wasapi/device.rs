@@ -1,37 +1,18 @@
-use crate::{DeviceType, InterfaceType};
+use crate::{CpalResult, DeviceType, InterfaceType};
 
 use super::Peer;
-use std::hash::{Hash, Hasher};
-use std::mem;
-use tap::Pipe;
-use wasapi::Direction;
+use tap::{Conv, Pipe};
 use super::os::bindings::*;
 use super::os::WindowsError;
 use windows_collections::{IIterable, IMapView, IVectorView};
 use windows_core::{Array, HSTRING, IInspectable, Interface, h};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Kind {
-    AutoRouted,
-    Specific(DeviceInformation)
-}
+pub fn current_default_id<const SOURCE: bool>() -> Result<HSTRING, WindowsError> {
+    let getter =
+        if SOURCE { MediaDevice::GetDefaultAudioRenderId  }
+        else      { MediaDevice::GetDefaultAudioCaptureId };
 
-impl Hash for Kind {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        mem::discriminant(self).hash(state);
-        if let Self::Specific(info) = self {
-            info.as_raw().hash(state);
-        }
-    }
-}
-
-pub fn current_default_id(direction: Direction) -> Result<HSTRING, WindowsError> {
-    let role = AudioDeviceRole::Default;
-
-    match direction {
-        Direction::Capture => { MediaDevice::GetDefaultAudioRenderId(role) },
-        Direction::Render  => { MediaDevice::GetDefaultAudioCaptureId(role) },
-    } 
+    getter(AudioDeviceRole::Default)
 }
 
 pub fn format_aqs(PROPERTYKEY { fmtid, pid }: &PROPERTYKEY) -> HSTRING {
@@ -46,24 +27,24 @@ pub fn extra_properties() -> IIterable<HSTRING> {
     .into()
 }
 
-pub fn all_in_direction(direction: Direction, extra_props: &IIterable<HSTRING>) -> Result<impl Iterator<Item = Peer>, WindowsError> {
-    let fn_get_selector = match direction {
-        Direction::Capture => MediaDevice::GetAudioCaptureSelector,
-        Direction::Render  => MediaDevice::GetAudioRenderSelector
-    };
-
+pub fn all<const SOURCE: bool>() -> CpalResult<Vec<Peer<SOURCE>>> {
+    let selector_getter =
+        if SOURCE { MediaDevice::GetAudioCaptureSelector }
+        else      { MediaDevice::GetAudioRenderSelector  };
+        
     DeviceInformation
-        ::FindAllAsyncAqsFilterAndAdditionalProperties(&fn_get_selector()?, extra_props)?
+        ::FindAllAsyncAqsFilterAndAdditionalProperties(&selector_getter()?, &extra_properties())?
         .join()?
-        .pipe(IVectorView::from)
+        .conv::<IVectorView<_>>()
         .into_iter()
-        .map(move |info| Peer { kind: Kind::Specific(info), direction })
+        .map(move |info| Peer::<SOURCE>::SpecificDevice(info))
+        .collect::<Vec<_>>()
         .pipe(Ok)
 }
 
 
-pub fn _current_default_info(direction: Direction) -> Result<DeviceInformation, WindowsError> {
-    let default_device_id = current_default_id(direction)?;
+pub fn _current_default_info<const SOURCE: bool>() -> Result<DeviceInformation, WindowsError> {
+    let default_device_id = current_default_id::<SOURCE>()?;
     let extra_properties  = extra_properties();
 
     DeviceInformation::CreateFromIdAsyncAdditionalProperties(&default_device_id, &extra_properties)?.join()

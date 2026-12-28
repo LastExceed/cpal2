@@ -1,5 +1,3 @@
-mod _template;
-
 #[cfg(all(windows, feature = "asio"))]
 pub mod asio;
 
@@ -26,8 +24,8 @@ pub mod jack;
     ),
     feature = "pipewire"
 ))]
-
 pub mod pipewire;
+
 #[cfg(all(
     any(
         target_os = "linux",

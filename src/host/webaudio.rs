@@ -2,14 +2,14 @@ use std::sync::Arc;
 
 use anyhow::bail;
 use tap::Pipe;
-use web_sys::wasm_bindgen::closure::Closure;
+use web_sys::wasm_bindgen::closure::{Closure, ScopedClosure};
 use web_sys::{AudioContext, AudioProcessingEvent, ScriptProcessorNode};
 use web_sys::wasm_bindgen::{JsCast, JsValue};
 
 use crate::config::spec::TopologySpec;
-use crate::config::{StreamConfig, Topology};
+use crate::config::{StreamConfig, TopologyConfig};
 use crate::utils::PreAlloc;
-use crate::{CallbackInfo, CpalError, CpalResult, Direction, StreamInstant, todo2, traits};
+use crate::{CallbackInfo, CpalError, CpalResult, StreamInstant, todo2, traits};
 
 fn js_error(_js: JsValue) -> CpalError {
 	todo!()
@@ -19,9 +19,8 @@ fn js_error(_js: JsValue) -> CpalError {
 pub struct Host(Arc<AudioContext>);
 
 impl traits::Host for Host {
-	type Peer = Peer;
 	type Stream = Stream;
-
+	
 	fn new() -> CpalResult<Self> {
 		AudioContext::new()
 			.map_err(js_error)?
@@ -29,19 +28,19 @@ impl traits::Host for Host {
 			.pipe(Self)
 			.pipe(Ok)
 	}
+}
 
-	fn peers(&self, _filter: Option<Direction>) -> CpalResult<Vec<Self::Peer>> {
+impl traits::Duplex for Host {
+	type Peer = Peer;
+	
+	fn peers(&self) -> CpalResult<Vec<Self::Peer>> {
 		todo!()
 	}
 
-	fn default_peer(&self, _direction: Direction) -> CpalResult<Self::Peer> {
-		todo!()
-	}
-
-	fn create_stream_raw(
+	fn create_duplex_stream(
 		&self,
 		peer    : Option<Self::Peer>,
-		topology: Topology,
+		topology: TopologyConfig,
 		config  : StreamConfig,
 		mut data_cb: impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
 		_error_cb: impl FnMut(CpalError) + Send + 'static
@@ -97,7 +96,7 @@ impl traits::Host for Host {
 		
 		Ok(Stream {
 			context: Arc::clone(&self.0),
-			node,
+			_node: node,
 			_closure: closure,
 		})
 	}
@@ -153,7 +152,7 @@ impl traits::Suspend for Host {
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Peer;
 
-impl traits::Peer for Peer {
+impl traits::Topology for Peer {
 	fn topology(&self) -> CpalResult<TopologySpec> {
 		todo!()
 	}
@@ -162,7 +161,7 @@ impl traits::Peer for Peer {
 #[derive(Debug)]
 pub struct Stream {
 	context: Arc<AudioContext>,
-	node: ScriptProcessorNode,
+	_node: ScriptProcessorNode,
 	_closure: ScopedClosure<'static, dyn FnMut(AudioProcessingEvent)>
 }
 

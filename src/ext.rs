@@ -2,31 +2,84 @@ use std::array;
 use std::range::RangeInclusive;
 
 use bytemuck::Pod;
+use extend::ext;
 
-use crate::{CallbackInfo, CpalError, CpalResult};
+use crate::{CallbackInfo, CpalError, CpalResult, traits};
 use crate::config::*;
 use crate::sample::{Format, Pcm};
-use crate::traits::Host;
 
-pub trait HostExt: Host {
-	fn create_stream<Cap: for<'raw> Input<'raw>, Ren: for<'raw> Output<'raw>>(
+#[ext]
+pub impl<Host: traits::Simplex> Host {
+	fn create_input_stream_typed<In: for<'raw> Input<'raw>>(
 		&mut self,
-		peer       : Option<Self::Peer>,
+		peer       : Option<Host::Source>,
         config     : StreamConfig,
-        mut data_cb: impl FnMut(Cap, Ren, &CallbackInfo) + Send + 'static,
+        mut data_cb: impl FnMut(In, &CallbackInfo) + Send + 'static,
         error_cb   : impl FnMut(CpalError) + Send + 'static
-	) -> CpalResult<Self::Stream> {
-		self.create_stream_raw(
+	) -> CpalResult<Host::Stream> {
+		self.create_input_stream(
 			peer,
-			Topology { input: Cap::FLOW_CONFIG, output: Ren::FLOW_CONFIG },
+			In::FLOW_CONFIG,
 			config,
-			move |cap_raw, ren_raw, cbi| data_cb(Cap::from_raw(cap_raw), Ren::from_raw(ren_raw), cbi),
+			move |cap_raw, cbi| data_cb(In::from_raw(cap_raw), cbi),
+			error_cb
+		)
+	}
+	
+	fn create_output_stream_typed<Out: for<'raw> Output<'raw>>(
+		&mut self,
+		peer       : Option<Host::Sink>,
+        config     : StreamConfig,
+        mut data_cb: impl FnMut(Out, &CallbackInfo) + Send + 'static,
+        error_cb   : impl FnMut(CpalError) + Send + 'static
+	) -> CpalResult<Host::Stream> {
+		self.create_output_stream(
+			peer,
+			Out::FLOW_CONFIG,
+			config,
+			move |cap_raw, cbi| data_cb(Out::from_raw(cap_raw), cbi),
 			error_cb
 		)
 	}
 }
 
-impl<H: Host> HostExt for H {}
+#[ext]
+pub impl<Loopback: traits::Loopback> Loopback {
+	fn create_input_stream_typed<In: for<'raw> Input<'raw>>(
+		&mut self,
+		peer       : Option<Loopback::Source>,
+        config     : StreamConfig,
+        mut data_cb: impl FnMut(In, &CallbackInfo) + Send + 'static,
+        error_cb   : impl FnMut(CpalError) + Send + 'static
+	) -> CpalResult<Loopback::Stream> {
+		self.create_input_stream(
+			peer,
+			In::FLOW_CONFIG,
+			config,
+			move |cap_raw, cbi| data_cb(In::from_raw(cap_raw), cbi),
+			error_cb
+		)
+	}
+}
+
+#[ext]
+pub impl <Duplex: traits::Duplex> Duplex {
+	fn create_duplex_stream_typed<In: for<'raw> Input<'raw>, Out: for<'raw> Output<'raw>>(
+		&mut self,
+		peer       : Option<Duplex::Peer>,
+        config     : StreamConfig,
+        mut data_cb: impl FnMut(In, Out, &CallbackInfo) + Send + 'static,
+        error_cb   : impl FnMut(CpalError) + Send + 'static
+	) -> CpalResult<Duplex::Stream> {
+		self.create_duplex_stream(
+			peer,
+			TopologyConfig { input: In::FLOW_CONFIG, output: Out::FLOW_CONFIG },
+			config,
+			move |cap_raw, ren_raw, cbi| data_cb(In::from_raw(cap_raw), Out::from_raw(ren_raw), cbi),
+			error_cb
+		)
+	}
+}
 
 pub trait Input<'raw> {
 	const FLOW_CONFIG: Option<FlowConfig>;

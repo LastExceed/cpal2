@@ -1,21 +1,17 @@
 pub mod scratch_buffer;
 
-use super::os::RtPriority;
 use super::utils::*;
-use crate::utils::SendSync;
 use crate::*;
 use std::mem::MaybeUninit;
 use std::sync::Arc;
-use std::thread;
 use windows_core::EventRevoker;
 use parking_lot::{Condvar, Mutex};
-use tap::Pipe;
 use wasapi::{AudioCaptureClient, AudioClient, AudioClock, AudioRenderClient, Handle};
 use super::os::bindings::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use self::StreamState::{Exit, Halted};
 use self::scratch_buffer::ScratchBuffer;
 
-pub type FnGetProcessor<Processor> = fn(&AudioClient) -> Result<Processor, WasapiRsError>;
+pub type ProcessorGetter<Processor> = fn(&AudioClient) -> Result<Processor, WasapiRsError>;
 
 pub type FnProcess<Processor, DataCallback> = fn(
     audio_client : &AudioClient,
@@ -23,36 +19,6 @@ pub type FnProcess<Processor, DataCallback> = fn(
     scratch_buf  : &mut ScratchBuffer,
     data_callback: &mut DataCallback
 ) -> Result<(), WasapiRsError>;
-
-
-pub fn spawn_thread<Processor, DataCb, ErrorCb>(
-    get_processor: FnGetProcessor<Processor>,
-    process      : FnProcess<Processor, DataCb>,
-    mut context  : Context<DataCb>,
-    error_cb     : Arc<Mutex<ErrorCb>>
-) -> CpalResult<()>
-where
-    Processor: 'static,
-    DataCb: FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
-    ErrorCb: FnMut(CpalError) + Send + 'static
-{
-    let processor = context
-        .shared
-        .audio_client
-        .pipe_ref(get_processor)?
-        .pipe(SendSync);
-    
-    thread::Builder::new()
-        .name("cpal_wasapi_processing".to_owned())
-        .spawn(move || {
-            let _priority = RtPriority::new(); // RAII guard
-
-            _ = context.run_loop(&{ processor }.0, process)
-                .map_err(|error| error_cb.lock()(error));
-        })?;
-
-        Ok(())
-}
 
 pub struct Context<DataCb> {
     pub buffer_event : Handle,
@@ -66,7 +32,7 @@ pub struct Context<DataCb> {
 unsafe impl<DataCb> Send for Context<DataCb> {}
 unsafe impl<DataCb> Sync for Context<DataCb> {}
 
-impl<DataCb: FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static> Context<DataCb> {
+impl<DataCb> Context<DataCb> {
     pub fn run_loop<Processor>(
         &mut self,
         processor    : &Processor,
@@ -108,11 +74,11 @@ pub enum StreamState {
     Exit
 }
 
-pub fn input(
+pub fn capture(
     _audio_client : &AudioClient, // only here to match the function signature of [`output`]
     capture_client: &AudioCaptureClient,
     scratch       : &mut ScratchBuffer,
-    data_callback : &mut data_cb_type!()
+    data_callback : &mut (impl FnMut(&[&[u8]], &CallbackInfo) + Send + 'static)
 ) -> Result<(), WasapiRsError> {
     let (frame_count, buffer_info) = capture_client.read_from_device(scratch.full())?;
     let packet = scratch.n_frames(frame_count as _);
@@ -121,21 +87,21 @@ pub fn input(
         packet.fill(0); // all sample formats that WASAPI supports use zero for silence
     }
 
-    data_callback(&[packet], &mut [], &todo2("cbi"));
+    data_callback(&[packet], &todo2("cbi"));
 
     Ok(())
 }
 
-pub fn output(
+pub fn render(
     audio_client : &AudioClient,
     render_client: &AudioRenderClient,
     scratch      : &mut ScratchBuffer,
-    data_callback: &mut data_cb_type!()
+    data_callback: &mut (impl FnMut(&mut [&mut [u8]], &CallbackInfo) + Send + 'static)
 ) -> Result<(), WasapiRsError> {
     let frame_count  = audio_client.get_available_space_in_frames()?;
     let data = scratch.n_frames(frame_count as _);
 
-    data_callback(&[], &mut [data], &todo2("cbi"));
+    data_callback(&mut [data], &todo2("cbi"));
 
     render_client.write_to_device(data, None)
 }

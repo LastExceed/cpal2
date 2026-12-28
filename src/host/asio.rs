@@ -11,10 +11,10 @@ use azo::dto::ChannelId;
 use tap::{Pipe, TryConv};
 
 use crate::config::DataLayout::Planar;
-use crate::config::{StreamConfig, Topology};
+use crate::config::{StreamConfig, TopologyConfig};
 use crate::config::spec::{FlowSpec, MultiChannelSpec, TopologySpec};
 use crate::sample::Format;
-use crate::{CpalResult, Direction, StreamInstant, data_cb_type, error_cb_type, todo2, traits};
+use crate::{CpalResult, StreamInstant, data_cb_type, error_cb_type, todo2, traits};
 
 use self::driver::FriendlyHandle;
 use self::driver::callbacks::{Slices, Callbacks};
@@ -23,9 +23,7 @@ use self::driver::callbacks::{Slices, Callbacks};
 pub struct Host(Arc<driver::Factory>);
 
 impl traits::Host for Host {
-	type Peer = Peer;
 	type Stream = Stream;
-
 
 	fn new() -> CpalResult<Self> {
 		driver::Factory::new()
@@ -33,8 +31,12 @@ impl traits::Host for Host {
 			.pipe(Self)
 			.pipe(Ok)
 	}
+}
 
-	fn peers(&self, _filter: Option<Direction>) -> CpalResult<Vec<Self::Peer>> {
+impl traits::Duplex for Host {
+	type Peer = Peer;
+
+	fn peers(&self) -> CpalResult<Vec<Self::Peer>> {
 		Metadata
 			::enumerate()?
 			.into_iter()
@@ -47,14 +49,10 @@ impl traits::Host for Host {
 		
 	}
 
-	fn default_peer(&self, _direction: Direction) -> CpalResult<Self::Peer> {
-		Err(anyhow!("ASIO does not have any notion of 'default' devices"))
-	}
-
-	fn create_stream_raw(
+	fn create_duplex_stream(
 		&self,
 		peer    : Option<Self::Peer>,
-		topology: Topology,
+		topology: TopologyConfig,
 		config  : StreamConfig,
 		data_cb : data_cb_type!(),
 		error_cb: error_cb_type!()
@@ -107,7 +105,7 @@ impl Peer {
 	}
 }
 
-impl traits::Peer for Peer {
+impl traits::Topology for Peer {
 	fn topology(&self) -> CpalResult<TopologySpec> {
 		let driver = self.driver()?;
 		

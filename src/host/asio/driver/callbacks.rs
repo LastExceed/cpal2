@@ -13,7 +13,7 @@ use std::ptr::{NonNull, slice_from_raw_parts_mut};
 use std::slice;
 use std::sync::Arc;
 use tap::{Conv, Pipe};
-use crate::config::FlowConfig;
+use crate::config::{FlowConfig, TopologyConfig};
 use crate::*;
 
 /// workaround until `#![feature(type_alias_impl_trait)]` is stabilized
@@ -238,7 +238,7 @@ impl Slices {
         mut buf_ptrs: impl Iterator<Item = [*mut c_void; 2]>,
         partition_at: usize,
         chunk_size  : usize,
-        topology    : Topology
+        topology    : TopologyConfig
     ) -> Self {
 		let input_ptrs = buf_ptrs.by_ref().take(partition_at);
         // let output_ptrs = <the rest>
