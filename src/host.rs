@@ -1,3 +1,9 @@
+#[cfg(all(
+    target_os = "linux",
+    feature = "alsa",
+))]
+pub mod alsa;
+
 #[cfg(all(windows, feature = "asio"))]
 pub mod asio;
 
