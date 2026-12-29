@@ -42,7 +42,7 @@ pub trait Loopback: Simplex {
         &self,
         peer    : Self::Sink, // NOT optional
         flow    : Option<FlowConfig>,
-        config : StreamConfig,
+        config  : StreamConfig,
         data_cb : impl FnMut(&[&[u8]], &CallbackInfo) + Send + 'static,
         error_cb: impl FnMut(CpalError) + Send + 'static
     ) -> CpalResult<Self::Stream>;
