@@ -2,6 +2,7 @@ mod utils;
 
 use parking_lot::Mutex;
 use pipewire::registry::Listener;
+use pipewire::spa::buffer::Data;
 use pipewire::types::ObjectType;
 use crate::{CallbackInfo, CpalError, CpalResult, StreamInstant, traits, todo2};
 use crate::config::{FlowConfig, StreamConfig};
@@ -23,8 +24,8 @@ use std::sync::Arc;
 use tap::Pipe;
 
 struct Node {
-	name: String,
-	media_class: MediaClass
+	_name: String,
+	_media_class: MediaClass
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -53,18 +54,19 @@ impl FromStr for MediaClass {
 
 pub struct Host {
 	thread_loop: Arc<SendSync<ThreadLoopRc>>,
-	registry_listener: Listener,
-	nodes: Arc<Mutex<HashMap<u32, Node>>>,
+	_registry_listener: Listener,
+	_nodes: Arc<Mutex<HashMap<u32, Node>>>,
 	core: SendSync<CoreRc>
 }
 
 impl Host {
-	fn create_stream<const INPUT: bool>(
+	fn create_stream(
 		&self,
+		direction  : PwDirection,
+		peer       : Option<()>,
 		flow_config: Option<FlowConfig>,
 		config     : StreamConfig,
-		mut data_cb: impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
-		_error_cb  : impl FnMut(CpalError) + Send + 'static
+		mut proc_cb: impl FnMut(&mut [Data], &PreAlloc, usize) + 'static
 	) -> CpalResult<Stream> {
 		let Some(flow_config) = flow_config
 		else {
@@ -87,38 +89,20 @@ impl Host {
 			.process(move |stream, &mut ()| {
 				let mut buffer = stream.dequeue_buffer().unwrap();
 				let     datas  = buffer.datas_mut();
-				
-				if INPUT {
-					let mut vec = Vec::with_capacity_in(n_lanes, &pre_alloc);
-					
-					for data in datas {
-						let size = data.chunk().size() as usize;
-						vec.push(&data.data().unwrap()[..size]);
-					}
-					
-					data_cb(&vec, &mut [], todo2("cbi"));
-				} else {
-					let mut vec = Vec::with_capacity_in(n_lanes, &pre_alloc);
-					
-					for data in datas {
-						utils::configure_output_stream_chunk(data, frame_size);
-						vec.push(data.data().unwrap());
-					}
-					
-					data_cb(&[], &mut vec, todo2("cbi"));
-				}
+				proc_cb(datas, &pre_alloc, frame_size);
 			})
 			.register()?;
 		
 		let bytes = utils::make_stream_params(&flow_config, config.sample_rate);
 		let param = Pod::from_bytes(&bytes).unwrap();
 		
-		stream.connect(
-			if INPUT { PwDirection::Input } else { PwDirection::Output },
-			None,
-			StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS | StreamFlags::RT_PROCESS,
-			&mut [param],
-		)?;
+		let mut stream_flags = StreamFlags::MAP_BUFFERS | StreamFlags::RT_PROCESS;
+		if peer.is_some() {
+			// todo: set target
+			stream_flags |= StreamFlags::AUTOCONNECT;
+		}
+
+		stream.connect(direction, None, stream_flags, &mut [param])?;
 
 		Stream {
 			thread_loop: Arc::clone(&self.thread_loop),
@@ -138,7 +122,7 @@ impl traits::Host for Host {
 		let context = ContextRc::new(&thread_loop, None)?;
     	let core = context.connect_rc(None)?;
 		
-		let mut nodes = HashMap::<u32, Node>
+		let nodes = HashMap::<u32, Node>
 			::new()
 			.pipe(Mutex::new)
 			.pipe(Arc::new);
@@ -159,8 +143,8 @@ impl traits::Host for Host {
 				let   Ok(class) = class.parse()            else { return; };
 				
 				let node = Node {
-					name: name.to_owned(),
-					media_class: class
+					_name: name.to_owned(),
+					_media_class: class
 				};
 				
 				nodes2.lock().insert(glob_obj.id, node);
@@ -172,8 +156,8 @@ impl traits::Host for Host {
 		
 		Self {
 			thread_loop: thread_loop.pipe(SendSync).pipe(Arc::new),
-			registry_listener: listener,
-			nodes,
+			_registry_listener: listener,
+			_nodes: nodes,
 			core: SendSync(core)
 		}
 		.pipe(Ok)
@@ -194,24 +178,46 @@ impl traits::Simplex for Host {
 	
 	fn create_input_stream(
 			&self,
-			peer    : Option<Self::Source>,
-			flow    : Option<crate::config::FlowConfig>,
-			config  : StreamConfig,
-			data_cb : impl FnMut(&[&[u8]], &CallbackInfo) + Send + 'static,
-			error_cb: impl FnMut(CpalError) + Send + 'static
+			_peer      : Option<Self::Source>,
+			flow_cfg   : Option<crate::config::FlowConfig>,
+			config     : StreamConfig,
+			mut data_cb: impl FnMut(&[&[u8]], &CallbackInfo) + Send + 'static,
+			_error_cb  : impl FnMut(CpalError) + Send + 'static
 		) -> CpalResult<Self::Stream> {
-			todo!()
+			let proc_cb = move |datas: &mut [Data], alloc: &PreAlloc, _frame_size| {
+				let mut vec = Vec::with_capacity_in(datas.len(), alloc);
+
+				for data in datas {
+					let size = data.chunk().size() as usize;
+					vec.push(&data.data().unwrap()[..size]);
+				}
+				
+				data_cb(&vec, todo2("cbi"));
+			};
+
+			self.create_stream(PwDirection::Input, todo2("peer"), flow_cfg, config, proc_cb)
 		}
 	
 	fn create_output_stream(
 			&self,
-			peer    : Option<Self::Sink>,
-			flow    : Option<crate::config::FlowConfig>,
-			config  : StreamConfig,
-			data_cb : impl FnMut(&mut [&mut [u8]], &CallbackInfo) + Send + 'static,
-			error_cb: impl FnMut(CpalError) + Send + 'static
+			_peer      : Option<Self::Sink>,
+			flow_cfg   : Option<crate::config::FlowConfig>,
+			config     : StreamConfig,
+			mut data_cb: impl FnMut(&mut [&mut [u8]], &CallbackInfo) + Send + 'static,
+			_error_cb  : impl FnMut(CpalError) + Send + 'static
 		) -> CpalResult<Self::Stream> {
-			todo!()
+			let proc_cb = move |datas: &mut [Data], alloc: &PreAlloc, frame_size| {
+				let mut vec = Vec::with_capacity_in(datas.len(), alloc);
+
+				for data in datas {
+					utils::configure_output_stream_chunk(data, frame_size);
+					vec.push(data.data().unwrap());
+				}
+				
+				data_cb(&mut vec, todo2("cbi"));
+			};
+			
+			self.create_stream(PwDirection::Output, todo2("peer"), flow_cfg, config, proc_cb)
 		}
 
 	
