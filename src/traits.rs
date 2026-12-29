@@ -102,7 +102,7 @@ impl<Host: Duplex> Simplex for Host {
     ) -> CpalResult<Self::Stream> {
         self.create_duplex_stream(
             peer,
-            TopologyConfig { input: flow, output: None },
+            TopologyConfig { input: None, output: flow },
             config,
             move |_in, out, cbi| { data_cb(out, cbi) },
             error_cb
