@@ -4,6 +4,7 @@ use std::alloc::{AllocError, Allocator, Global, Layout};
 use std::ops::{Deref, DerefMut};
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::SampleRate;
 
 pub const COMMON_SAMPLE_RATES: &[SampleRate] = &[

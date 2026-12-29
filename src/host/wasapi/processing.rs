@@ -2,12 +2,13 @@ pub mod scratch_buffer;
 
 use super::utils::*;
 use crate::*;
+use std::fmt::Debug;
 use std::mem::MaybeUninit;
 use std::sync::Arc;
 use windows_core::EventRevoker;
 use parking_lot::{Condvar, Mutex};
 use wasapi::{AudioCaptureClient, AudioClient, AudioClock, AudioRenderClient, Handle};
-use super::os::bindings::{QueryPerformanceCounter, QueryPerformanceFrequency};
+use super::bindings::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use self::StreamState::{Exit, Halted};
 use self::scratch_buffer::ScratchBuffer;
 
@@ -66,6 +67,12 @@ pub struct Shared {
 // SAFETY: <https://github.com/HEnquist/wasapi-rs/issues/95>
 unsafe impl Send for Shared {}
 unsafe impl Sync for Shared {}
+
+impl Debug for Shared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Shared").field("audio_clock", &self.audio_clock).field("audio_client", &self.audio_client).field("stream_state", &self.stream_state).field("condvar", &self.condvar).finish()
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StreamState {

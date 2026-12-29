@@ -1,25 +1,25 @@
 use crate::{CpalResult, DeviceType, InterfaceType};
 
 use super::Peer;
+use super::utils::WindowsError;
 use tap::{Conv, Pipe};
-use super::os::bindings::*;
-use super::os::WindowsError;
+use super::bindings::*;
 use windows_collections::{IIterable, IMapView, IVectorView};
 use windows_core::{Array, HSTRING, IInspectable, Interface, h};
 
-pub fn current_default_id<const SOURCE: bool>() -> Result<HSTRING, WindowsError> {
+pub fn current_default_id<const CAPTURE: bool>() -> Result<HSTRING, WindowsError> {
     let getter =
-        if SOURCE { MediaDevice::GetDefaultAudioRenderId  }
+        if CAPTURE { MediaDevice::GetDefaultAudioRenderId  }
         else      { MediaDevice::GetDefaultAudioCaptureId };
 
     getter(AudioDeviceRole::Default)
 }
 
-pub fn format_aqs(PROPERTYKEY { fmtid, pid }: &PROPERTYKEY) -> HSTRING {
+fn format_aqs(PROPERTYKEY { fmtid, pid }: &PROPERTYKEY) -> HSTRING {
     format!("{{{fmtid:?}}} {pid}").into()
 }
 
-pub fn extra_properties() -> IIterable<HSTRING> {
+fn extra_properties() -> IIterable<HSTRING> {
     vec![
         format_aqs(&PKEY_AudioEndpoint_FormFactor),
         format_aqs(&PKEY_AudioEndpoint_JackSubType),
@@ -27,9 +27,9 @@ pub fn extra_properties() -> IIterable<HSTRING> {
     .into()
 }
 
-pub fn all<const SOURCE: bool>() -> CpalResult<Vec<Peer<SOURCE>>> {
+pub fn all<const CAPTURE: bool>() -> CpalResult<Vec<Peer<CAPTURE>>> {
     let selector_getter =
-        if SOURCE { MediaDevice::GetAudioCaptureSelector }
+        if CAPTURE { MediaDevice::GetAudioCaptureSelector }
         else      { MediaDevice::GetAudioRenderSelector  };
         
     DeviceInformation
@@ -37,14 +37,14 @@ pub fn all<const SOURCE: bool>() -> CpalResult<Vec<Peer<SOURCE>>> {
         .join()?
         .conv::<IVectorView<_>>()
         .into_iter()
-        .map(move |info| Peer::<SOURCE>::SpecificDevice(info))
+        .map(move |info| Peer::<CAPTURE>::SpecificDevice(info))
         .collect::<Vec<_>>()
         .pipe(Ok)
 }
 
 
-pub fn _current_default_info<const SOURCE: bool>() -> Result<DeviceInformation, WindowsError> {
-    let default_device_id = current_default_id::<SOURCE>()?;
+pub fn _current_default_info<const CAPTURE: bool>() -> Result<DeviceInformation, WindowsError> {
+    let default_device_id = current_default_id::<CAPTURE>()?;
     let extra_properties  = extra_properties();
 
     DeviceInformation::CreateFromIdAsyncAdditionalProperties(&default_device_id, &extra_properties)?.join()

@@ -1,18 +1,22 @@
 use crate::config::DataLayout::Planar;
 use crate::config::FlowConfig;
 use crate::sample::{BitSignificance, Format, Pcm};
-use crate::utils::SendSync;
-use crate::{CpalError, SampleRate};
-use std::mem::MaybeUninit;
-use std::time::Duration;
+use crate::{CpalError, CpalResult, SampleRate};
 use anyhow::bail;
+use audio_thread_priority::{RtPriorityHandle, demote_current_thread_from_real_time, promote_current_thread_to_real_time};
 use tap::Pipe;
-use wasapi::{SampleType, WaveFormat};
-use super::os::{Event, WindowsResult};
-use super::os::bindings::{ActivateAudioInterfaceAsync, E_POINTER, HANDLE, IActivateAudioInterfaceAsyncOperation, IActivateAudioInterfaceCompletionHandler, IActivateAudioInterfaceCompletionHandler_Impl, IAudioClient, SetEvent };
-use windows_core::{HRESULT, PCWSTR, Param, Ref, implement};
+use wasapi::{Direction, SampleType, WaveFormat};
 
-pub type WasapiRsError = wasapi::WasapiError;
+use super::bindings::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_IDLE, THREAD_PRIORITY_TIME_CRITICAL};
+
+pub type WindowsResult<T> = Result<T, WindowsError>;
+pub type WindowsError     = windows_core::Error;
+pub type WasapiRsError    = wasapi::WasapiError;
+
+pub const fn direction<const CAPTURE: bool>() -> Direction {
+    if CAPTURE { Direction::Capture }
+    else       { Direction::Render  }
+}
 
 pub fn create_waveformat(flow_config: Option<FlowConfig>, sample_rate: SampleRate) -> Result<WaveFormat, CpalError> {
     let Some(flow_config) = flow_config else {
@@ -64,34 +68,27 @@ pub fn create_waveformat(flow_config: Option<FlowConfig>, sample_rate: SampleRat
     .pipe(Ok)
 }
 
-pub fn activate_audio_interface(id: impl Param<PCWSTR>, timeout: Option<Duration>) -> WindowsResult<IAudioClient> {
-    use windows_core::Interface;
-    let event = Event::new();
+pub struct RtPriority(Option<RtPriorityHandle>);
 
-    let operation = event
-        .as_raw()
-        .pipe(SendSync)
-        .pipe(CompletionHandler)
-        .pipe(IActivateAudioInterfaceCompletionHandler::from)
-        .pipe(|handler| unsafe { ActivateAudioInterfaceAsync(id, &IAudioClient::IID, None, &handler) })?;
-
-    event.wait_single(timeout)?;
-
-    let mut hresult  = MaybeUninit::uninit();
-    let mut iunknown = MaybeUninit::uninit();
-
-    unsafe {
-        operation.GetActivateResult(hresult.as_mut_ptr(), iunknown.as_mut_ptr()).ok()?;
-        hresult .assume_init().ok()?;
-        iunknown.assume_init().ok_or(E_POINTER)?.cast()
-    }
+impl RtPriority {
+	pub fn new() -> CpalResult<Self> {
+		if let Ok(handle) = promote_current_thread_to_real_time(1, 1) {
+            Some(handle)
+        } else {
+            unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL).ok()?; }
+            None
+        }
+		.pipe(Self)
+		.pipe(Ok)
+	}
 }
 
-#[implement(IActivateAudioInterfaceCompletionHandler)]
-struct CompletionHandler(SendSync<HANDLE>);
-
-impl IActivateAudioInterfaceCompletionHandler_Impl for CompletionHandler_Impl {
-    fn ActivateCompleted(&self, _activateoperation: Ref<'_, IActivateAudioInterfaceAsyncOperation>) -> HRESULT {
-        unsafe { SetEvent(self.0.0).ok().into() }
+impl Drop for RtPriority {
+    fn drop(&mut self) {
+        if let Some(handle) = self.0.take() {
+            let _ = demote_current_thread_from_real_time(handle);
+        } else {
+			let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_IDLE) };
+		}
     }
 }
