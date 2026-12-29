@@ -72,11 +72,6 @@ impl traits::Duplex for Host {
 }
 
 impl traits::DefaultPeers for Host {
-    fn default_sink  (&self) -> CpalResult<Self::Sink  > {
-        todo!()
-    }
-
-    fn default_source(&self) -> CpalResult<Self::Source> {
-        todo!()
-    }
+    fn default_sink  (&self) -> CpalResult<Self::Sink  > { Ok(device::default_device()) }
+    fn default_source(&self) -> CpalResult<Self::Source> { Ok(device::default_device()) }
 }
