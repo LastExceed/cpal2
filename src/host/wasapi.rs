@@ -161,7 +161,7 @@ fn register_device_change_callback<const CAPTURE: bool>(error_cb: &Arc<Mutex<err
     let error_cb  = Arc::clone(error_cb);
 
     if CAPTURE { MediaDevice::DefaultAudioCaptureDeviceChanged(move |_, _| error_cb.lock()(anyhow!("device changed"))) }
-    else      { MediaDevice::DefaultAudioRenderDeviceChanged (move |_, _| error_cb.lock()(anyhow!("device changed"))) }
+    else       { MediaDevice::DefaultAudioRenderDeviceChanged (move |_, _| error_cb.lock()(anyhow!("device changed"))) }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
