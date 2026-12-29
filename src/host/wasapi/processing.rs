@@ -57,21 +57,12 @@ impl<DataCb> Context<DataCb> {
 }
 
 /// Shared between the `Stream` struct and the processing thread
+#[derive(Debug)]
 pub struct Shared {
     pub audio_clock : AudioClock,
     pub audio_client: AudioClient,
     pub stream_state: Mutex<StreamState>,
     pub condvar     : Condvar
-}
-
-// SAFETY: <https://github.com/HEnquist/wasapi-rs/issues/95>
-unsafe impl Send for Shared {}
-unsafe impl Sync for Shared {}
-
-impl Debug for Shared {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Shared").field("audio_clock", &self.audio_clock).field("audio_client", &self.audio_client).field("stream_state", &self.stream_state).field("condvar", &self.condvar).finish()
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

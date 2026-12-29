@@ -10,7 +10,7 @@ use windows_core::{Array, HSTRING, IInspectable, Interface, h};
 pub fn current_default_id<const CAPTURE: bool>() -> Result<HSTRING, WindowsError> {
     let getter =
         if CAPTURE { MediaDevice::GetDefaultAudioRenderId  }
-        else      { MediaDevice::GetDefaultAudioCaptureId };
+        else       { MediaDevice::GetDefaultAudioCaptureId };
 
     getter(AudioDeviceRole::Default)
 }
@@ -30,14 +30,14 @@ fn extra_properties() -> IIterable<HSTRING> {
 pub fn all<const CAPTURE: bool>() -> CpalResult<Vec<Peer<CAPTURE>>> {
     let selector_getter =
         if CAPTURE { MediaDevice::GetAudioCaptureSelector }
-        else      { MediaDevice::GetAudioRenderSelector  };
+        else       { MediaDevice::GetAudioRenderSelector  };
         
     DeviceInformation
         ::FindAllAsyncAqsFilterAndAdditionalProperties(&selector_getter()?, &extra_properties())?
         .join()?
         .conv::<IVectorView<_>>()
         .into_iter()
-        .map(move |info| Peer::<CAPTURE>::SpecificDevice(info))
+        .map(Peer::<CAPTURE>::SpecificDevice)
         .collect::<Vec<_>>()
         .pipe(Ok)
 }
