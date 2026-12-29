@@ -33,7 +33,7 @@ impl traits::Duplex for Host {
         for hint in hints {
             let alsa::device_name::Hint { name, desc, direction } = hint;
 
-            let Some(pcm_name) = _name else {
+            let Some(pcm_name) = name else {
                 continue;
             };
 
@@ -50,7 +50,7 @@ impl traits::Duplex for Host {
             // None = duplex
             // Some(Direction::Playback)
             // Some(Direction::Capture)
-            let peer = device::Device::new(pcm_name, dir);
+            let peer = device::Device::new(pcm_name, direction);
 
             peers.push(peer);
         }
