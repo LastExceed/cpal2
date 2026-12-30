@@ -2,9 +2,9 @@ const DEFAULT_DEVICE_NAME: &str = "default";
 const DOUBLE_PERIODS: alsa::pcm::Frames = 2;
 
 pub struct Device {
-    pcm_name: String,
+    pub pcm_name: String,
     /// None = duplex
-    dir: Option<alsa::Direction>,
+    pub dir: Option<alsa::Direction>,
 }
 
 impl Device {
