@@ -12,7 +12,8 @@ use tap::Pipe;
 use crate::config::DataLayout::Interleaved;
 use crate::config::spec::{FlowSpec, MultiChannelSpec};
 use crate::config::{FlowConfig, StreamConfig};
-use crate::{CallbackInfo, CpalError, CpalResult, StreamInstant, todo2, traits};
+use crate::time::Correlation;
+use crate::{CpalError, CpalResult, todo2, traits};
 use pulseaudio::protocol::SampleFormat as PulseFormat;
 use crate::sample::Format as CpalFormat;
 
@@ -69,7 +70,7 @@ impl traits::Simplex for Host {
 		peer       : Option<Self::Source>,
 		flow       : Option<FlowConfig>,
 		config     : StreamConfig,
-		mut data_cb: impl FnMut(&[&[u8]], &CallbackInfo) + Send + 'static,
+		mut data_cb: impl FnMut(&[&[u8]], &Correlation) + Send + 'static,
 		_error_cb  : impl FnMut(CpalError) + Send + 'static
 	) -> CpalResult<Self::Stream> {
 		let Some(flow_config) = flow
@@ -114,7 +115,7 @@ impl traits::Simplex for Host {
 		peer       : Option<Self::Sink>,
 		flow       : Option<FlowConfig>,
 		config     : StreamConfig,
-		mut data_cb: impl FnMut(&mut [&mut [u8]], &CallbackInfo) + Send + 'static,
+		mut data_cb: impl FnMut(&mut [&mut [u8]], &Correlation) + Send + 'static,
 		_error_cb  : impl FnMut(CpalError) + Send + 'static
 	) -> CpalResult<Self::Stream> {
 		let Some(flow_config) = flow
@@ -204,7 +205,7 @@ pub enum Stream {
 }
 
 impl traits::Stream for Stream {
-	fn now(&mut self) -> CpalResult<StreamInstant> {
+	fn now(&mut self) -> CpalResult<Correlation> {
 		todo!()
 	}
 }

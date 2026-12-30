@@ -8,8 +8,9 @@ use web_sys::wasm_bindgen::{JsCast, JsValue};
 
 use crate::config::spec::TopologySpec;
 use crate::config::{StreamConfig, TopologyConfig};
+use crate::time::Correlation;
 use crate::utils::PreAlloc;
-use crate::{CallbackInfo, CpalError, CpalResult, StreamInstant, todo2, traits};
+use crate::{CpalError, CpalResult, todo2, traits};
 
 fn js_error(_js: JsValue) -> CpalError {
 	todo!()
@@ -42,7 +43,7 @@ impl traits::Duplex for Host {
 		peer    : Option<Self::Peer>,
 		topology: TopologyConfig,
 		config  : StreamConfig,
-		mut data_cb: impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
+		mut data_cb: impl FnMut(&[&[u8]], &mut [&mut [u8]], &Correlation) + Send + 'static,
 		_error_cb: impl FnMut(CpalError) + Send + 'static
 	) -> CpalResult<Self::Stream> {
 		let (in_, out) = topology.channel_counts();
@@ -166,7 +167,7 @@ pub struct Stream {
 }
 
 impl traits::Stream for Stream {
-	fn now(&mut self) -> CpalResult<StreamInstant> {
+	fn now(&mut self) -> CpalResult<Correlation> {
 		_ = self.context.current_time();
 		todo!()
 	}

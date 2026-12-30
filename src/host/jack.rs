@@ -5,8 +5,9 @@ use tap::Pipe;
 use crate::config::spec::TopologySpec;
 use crate::config::{StreamConfig, DataLayout, FlowConfig, TopologyConfig};
 use crate::sample::Format;
+use crate::time::{Correlation, StreamInstant};
 use crate::utils::PreAlloc;
-use crate::{CallbackInfo, CpalError, CpalResult, StreamInstant, data_cb_type, todo2, traits};
+use crate::{CpalError, CpalResult, data_cb_type, traits};
 
 const FORMAT: Format =
 		if cfg!(target_endian = "big") { Format::PCM_BE_F32 }
@@ -35,7 +36,7 @@ impl traits::Duplex for Host {
 		_peer  : Option<Self::Peer>,
 		topology : TopologyConfig,
 		config   : StreamConfig,
-		data_cb  : impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
+		data_cb  : impl FnMut(&[&[u8]], &mut [&mut [u8]], &Correlation) + Send + 'static,
 		_error_cb: impl FnMut(CpalError) + Send + 'static
 	) -> CpalResult<Self::Stream> {
 		validate_flow_config(topology.input )?;
@@ -115,12 +116,14 @@ impl traits::Topology for Peer {
 pub struct Stream(jack::AsyncClient<CpalNotificationHandler, CpalProcessHandler>);
 
 impl traits::Stream for Stream {
-	fn now(&mut self) -> CpalResult<StreamInstant> {
-		self.0
-			.as_client()
-			.frame_time()
-			.pipe(|_frames| todo2::<StreamInstant>(""))
-			.pipe(Ok)
+	fn now(&mut self) -> CpalResult<Correlation> {
+		let client = self.0.as_client();
+		
+		Correlation {
+			position : client.frame_time() as _,
+			timestamp: StreamInstant(client.time() as u128 * 1_000)
+		}
+		.pipe(Ok)
 	}
 }
 
@@ -169,7 +172,7 @@ impl NotificationHandler for CpalNotificationHandler {
 	}
 }
 
-type DynDataCb = dyn FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static;
+type DynDataCb = dyn FnMut(&[&[u8]], &mut [&mut [u8]], &Correlation) + Send + 'static;
 
 struct CpalProcessHandler {
 	data_callback: Box<DynDataCb>,
@@ -183,9 +186,9 @@ impl CpalProcessHandler {
 	fn new(data_callback: data_cb_type!(), input_ports: Vec<Port<AudioIn>>, output_ports: Vec<Port<AudioOut>>) -> Self {
 		Self {
 			data_callback: Box::new(data_callback),
-			input_alloc: PreAlloc::new(input_ports.len()),
+			input_alloc  : PreAlloc::new(input_ports.len()),
 			output_alloc : PreAlloc::new(output_ports.len()),
-			input_ports,
+			input_ports  ,
 			output_ports
 		}
 	}
@@ -198,7 +201,13 @@ impl ProcessHandler for CpalProcessHandler {
 		input_slices .extend(self.input_ports .iter    ().map(|port| port.as_slice    (scope).pipe(bytemuck::cast_slice    )));
 		output_slices.extend(self.output_ports.iter_mut().map(|port| port.as_mut_slice(scope).pipe(bytemuck::cast_slice_mut)));
 		
-		(self.data_callback)(&input_slices, &mut output_slices, todo2("cbi"));
+		let cycle_times = scope.cycle_times().unwrap(); // todo
+		let time = Correlation {
+			position: cycle_times.current_frames as _,
+			timestamp: StreamInstant(cycle_times.current_usecs as u128 * 1000),
+		};
+		
+		(self.data_callback)(&input_slices, &mut output_slices, &time);
 		Control::Continue
 	}
 }

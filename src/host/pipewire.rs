@@ -4,10 +4,11 @@ use parking_lot::Mutex;
 use pipewire::registry::Listener;
 use pipewire::spa::buffer::Data;
 use pipewire::types::ObjectType;
-use crate::{CallbackInfo, CpalError, CpalResult, StreamInstant, traits, todo2};
+use crate::{CpalError, CpalResult, traits, todo2};
 use crate::config::{FlowConfig, StreamConfig};
 use crate::config::DataLayout::{Interleaved, Planar};
 use crate::config::spec::FlowSpec;
+use crate::time::Correlation;
 use crate::utils::PreAlloc;
 use crate::utils::SendSync;
 use pipewire::context::ContextRc;
@@ -181,7 +182,7 @@ impl traits::Simplex for Host {
 			_peer      : Option<Self::Source>,
 			flow_cfg   : Option<crate::config::FlowConfig>,
 			config     : StreamConfig,
-			mut data_cb: impl FnMut(&[&[u8]], &CallbackInfo) + Send + 'static,
+			mut data_cb: impl FnMut(&[&[u8]], &Correlation) + Send + 'static,
 			_error_cb  : impl FnMut(CpalError) + Send + 'static
 		) -> CpalResult<Self::Stream> {
 			let proc_cb = move |datas: &mut [Data], alloc: &PreAlloc, _frame_size| {
@@ -203,7 +204,7 @@ impl traits::Simplex for Host {
 			_peer      : Option<Self::Sink>,
 			flow_cfg   : Option<crate::config::FlowConfig>,
 			config     : StreamConfig,
-			mut data_cb: impl FnMut(&mut [&mut [u8]], &CallbackInfo) + Send + 'static,
+			mut data_cb: impl FnMut(&mut [&mut [u8]], &Correlation) + Send + 'static,
 			_error_cb  : impl FnMut(CpalError) + Send + 'static
 		) -> CpalResult<Self::Stream> {
 			let proc_cb = move |datas: &mut [Data], alloc: &PreAlloc, frame_size| {
@@ -240,7 +241,7 @@ pub struct Stream {
 }
 
 impl traits::Stream for Stream {
-	fn now(&mut self) -> CpalResult<StreamInstant> {
+	fn now(&mut self) -> CpalResult<Correlation> {
 		todo!()
 	}
 }

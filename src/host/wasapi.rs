@@ -18,7 +18,8 @@ use crate::config::DataLayout::Interleaved;
 use crate::config::{FlowConfig, StreamConfig};
 use crate::config::spec::{FlowSpec, MultiChannelSpec};
 use crate::sample::Format;
-use crate::{CallbackInfo, CpalError, CpalResult, StreamInstant, error_cb_type, todo2, traits};
+use crate::time::{Correlation, StreamInstant};
+use crate::{CpalError, CpalResult, error_cb_type, todo2, traits};
 
 use self::bindings::{DeviceInformation, MediaDevice};
 use self::utils::WindowsResult;
@@ -121,7 +122,7 @@ impl traits::Simplex for Host {
         peer    : Option<Self::Source>,
         flow    : Option<FlowConfig>,
         config  : StreamConfig,
-        data_cb : impl FnMut(&[&[u8]], &CallbackInfo) + Send + 'static,
+        data_cb : impl FnMut(&[&[u8]], &Correlation) + Send + 'static,
         error_cb: impl FnMut(CpalError) + Send + 'static
     ) -> CpalResult<Stream> {
         self.create_stream(peer, flow, config, data_cb, error_cb, AudioClient::get_audiocaptureclient, processing::capture)
@@ -132,7 +133,7 @@ impl traits::Simplex for Host {
         peer    : Option<Self::Sink>,
         flow    : Option<FlowConfig>,
         config  : StreamConfig,
-        data_cb : impl FnMut(&mut [&mut [u8]], &CallbackInfo) + Send + 'static,
+        data_cb : impl FnMut(&mut [&mut [u8]], &Correlation) + Send + 'static,
         error_cb: impl FnMut(CpalError) + Send + 'static
     ) -> CpalResult<Self::Stream> {
         self.create_stream(peer, flow, config, data_cb, error_cb, AudioClient::get_audiorenderclient, processing::render)
@@ -201,13 +202,15 @@ impl<const CAPTURE: bool> traits::Flow<CAPTURE> for Peer<CAPTURE> {
 pub struct Stream(Arc<processing::Shared>);
 
 impl traits::Stream for Stream {
-    fn now(&mut self) -> CpalResult<StreamInstant> {
-        self.0
-            .audio_clock
-            .get_position()?
-            .1
-            .pipe(|_hns| todo2::<StreamInstant>(""))
-            .pipe(Ok)
+    fn now(&mut self) -> CpalResult<Correlation> {
+        let (pos, hns) = self.0.audio_clock.get_position()?;
+        let _freq      = self.0.audio_clock.get_frequency()?; // todo - see docs
+            
+        Correlation {
+            position: pos as _,
+            timestamp: StreamInstant::from_hns(hns),
+        }
+        .pipe(Ok)
     }
 }
 

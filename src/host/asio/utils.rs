@@ -1,7 +1,9 @@
 use anyhow::{anyhow, bail};
 use azo::driver::Driver;
+use azo::dto::SamplePosition;
 use tap::Pipe;
 
+use crate::time::{Correlation, StreamInstant};
 use crate::{CpalError, CpalResult};
 
 use crate::sample::Format as CpalFormat;
@@ -38,6 +40,15 @@ impl TryFrom<AsioFormat> for CpalFormat {
             AsioFormat::DSD_I8_NER_8   => Self::DSD_8,
             _ => bail!("driver reported invalid sample type")
         }.pipe(Ok)
+    }
+}
+
+impl From<SamplePosition> for Correlation {
+    fn from(SamplePosition { position, time_stamp }: SamplePosition) -> Self {
+        Self {
+            position: position as _,
+            timestamp: StreamInstant(time_stamp as _),
+        }
     }
 }
 
