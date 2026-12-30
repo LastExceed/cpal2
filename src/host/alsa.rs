@@ -9,9 +9,7 @@ use alsa::device_name::HintIter;
 
 mod stream;
 mod device;
-
-use stream;
-use device;
+mod format;
 
 pub struct Host {}
 
@@ -121,11 +119,14 @@ impl traits::Duplex for Host {
         // ALSA PCM handles are simplex. A duplex stream is simply two handles opened on the same PCM, linked
         let playback_handle = if let Some(flow_config) = topology.output {
             let pcm = alsa::PCM::new(&device.pcm_name, alsa::Direction::Playback, false)?;
-            let hwp = HwParams::any(pcm)?;
+            let hwp = alsa::pcm::HwParams::any(&pcm)?;
             hwp.set_access(alsa::pcm::Access::RWInterleaved)?; // [TODO] allow differentiation once `StreamConfig` gains `access_mode`
             hwp.set_channels(flow_config.channel_count().get() as u32)?;
-            hwp.set_rate(config.sample_rate, alsa::ValueOr::Nearest)?;
-            hwp.set_format(Format::s16())?; // TODO: map from topology.sample_format
+            
+            if let Some(sample_rate) = config.sample_rate {
+                hwp.set_rate(sample_rate, alsa::ValueOr::Nearest)?;
+            };
+            hwp.set_format(format::alsa_from_sample_format(flow_config.sample_format))?;
             hwp.set_period_size_near(config.period_size as alsa::pcm::Frames, alsa::ValueOr::Nearest)?;
             pcm.hw_params(&hwp)?;
 
