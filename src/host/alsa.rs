@@ -104,20 +104,25 @@ impl traits::Duplex for Host {
 
             handle.hw_params(&hwp)?;
             drop(hwp);
+            {
+                let swp = handle.sw_params_current()?;
+                swp.set_start_threshold(alsa::pcm::Frames::MAX)?; // stops it from auto starting, only an explicit start() can begin it now
+                handle.sw_params(&swp)?;
+            }
             Ok(())
         }
 
         // ALSA PCM handles are simplex. A duplex stream is simply two handles opened on the same PCM, linked
-        let playback_handle = if let Some(flow_config) = topology.output {
-            let pcm = alsa::PCM::new(&device.pcm_name, alsa::Direction::Playback, false)?;
+        let capture_handle = if let Some(flow_config) = topology.input {
+            let pcm = alsa::PCM::new(&device.pcm_name, alsa::Direction::Capture, false)?;
             configure_handle(&pcm, &flow_config, &config)?;
             Some(pcm)
         } else {
             None
         };
         // copypaste of above
-        let capture_handle = if let Some(flow_config) = topology.input {
-            let pcm = alsa::PCM::new(&device.pcm_name, alsa::Direction::Capture, false)?;
+        let playback_handle = if let Some(flow_config) = topology.output {
+            let pcm = alsa::PCM::new(&device.pcm_name, alsa::Direction::Playback, false)?;
             configure_handle(&pcm, &flow_config, &config)?;
             Some(pcm)
         } else {

@@ -32,8 +32,8 @@ pub struct Stream {
 
 impl Stream {
     pub fn spawn(
-        playback: Option<PCM>,
         capture : Option<PCM>,
+        playback: Option<PCM>,
         data_cb     :  data_cb_type!(),
         mut error_cb: error_cb_type!(),
     ) -> CpalResult<Self> {
@@ -42,7 +42,7 @@ impl Stream {
         let thread = thread::Builder::new()
         .name("cpal_alsa_io".into())
         .spawn(move || {
-            if let Err(e) = run(playback, capture, &shared, data_cb, &mut error_cb) {
+            if let Err(e) = run(capture, playback, &shared, data_cb, &mut error_cb) {
                 error_cb(e.into()); // [TODO] proper mapping once errors are established
             }
         })
@@ -71,18 +71,22 @@ impl traits::Stream for Stream {
 }
 
 fn period_bytes(pcm: &PCM) -> alsa::Result<usize> {
-    let (_, period) = pcm.get_params()?;
-    Ok(pcm.frames_to_bytes(period as Frames) as usize)
+    let hwp = pcm.hw_params_current()?;
+    let period = hwp.get_period_size()?;
+    Ok(pcm.frames_to_bytes(period) as usize)
 }
 
 /// (Re)start from any state.
 /// note: so that this is generic for simplex and duplex, calls are repeated,
 /// so for linked handles they're redundant
-fn restart(playback: Option<&PCM>, capture: Option<&PCM>) -> alsa::Result<()> {
+fn restart(capture: Option<&PCM>, playback: Option<&PCM>) -> alsa::Result<()> {
     for p in [capture, playback].into_iter().flatten() { let _ = p.drop(); }
     for p in [capture, playback].into_iter().flatten() { p.prepare()?; }
     if let Some(p) = playback {
-        let (buffer, period) = p.get_params()?;
+        let hwp = p.hw_params_current()?;
+        let buffer = hwp.get_buffer_size()?;
+        let period = hwp.get_period_size()?;
+
         // [TODO]: cpal2 equivalent of cpal1's `fill_equilibrium`
         let silence = vec![0u8; p.frames_to_bytes((buffer - period) as Frames) as usize];
         p.io_bytes().writei(&silence)?;
@@ -95,8 +99,8 @@ fn restart(playback: Option<&PCM>, capture: Option<&PCM>) -> alsa::Result<()> {
 }
 
 fn run(
-    playback: Option<PCM>,
     capture : Option<PCM>,
+    playback: Option<PCM>,
     control: &Control,
     mut data_cb: data_cb_type!(),
     error_cb   : &mut (impl FnMut(CpalError) + Send),

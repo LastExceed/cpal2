@@ -83,3 +83,15 @@ features =  [
 	'AudioProcessingEvent',
 	'ScriptProcessorNode',
 ]
+
+[[example]]
+name = "capture"
+required-features = ["alsa"]
+
+[[example]]
+name = "render"
+required-features = ["alsa"]
+
+[[example]]
+name = "duplex"
+required-features = ["alsa"]
