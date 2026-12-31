@@ -7,6 +7,7 @@ edition = "2024"
 alsa = [
 	"dep:alsa",
 	"dep:audio_thread_priority",
+	"dep:libc",
 ]
 asio = [
 	"dep:azo",
@@ -59,6 +60,7 @@ pollster              = { version = "1.0.3"  , optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 alsa                  = { version = "0.12.2" , optional = true }
+libc                  = { version = "0.2.192", optional = true }
 pipewire              = { version = "0.10.1" , optional = true }
 pulseaudio            = { version = "0.3.2"  , optional = true }
 

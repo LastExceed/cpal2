@@ -97,10 +97,7 @@ impl traits::Duplex for Host {
             if let Some(sample_rate) = stream_config.sample_rate {
                 hwp.set_rate(sample_rate, alsa::ValueOr::Nearest)?;
             };
-            let Some(alsa_format) = format::alsa_from_sample_format(flow_config.sample_format) else {
-                bail!("Format unsupported on ALSA: {:?}", flow_config.sample_format)
-            };
-            hwp.set_format(alsa_format)?;
+            hwp.set_format(format::alsa_from_sample_format(flow_config.sample_format)?)?;
             if let Some(period_size) = stream_config.chunk_size {
                 hwp.set_period_size_near(period_size as alsa::pcm::Frames, alsa::ValueOr::Nearest)?;
             };
