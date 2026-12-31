@@ -5,7 +5,8 @@ edition = "2024"
 
 [features]
 alsa = [
-	"dep:alsa"
+	"dep:alsa",
+	"dep:audio_thread_priority",
 ]
 asio = [
 	"dep:azo",

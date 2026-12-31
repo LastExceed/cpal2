@@ -1,5 +1,6 @@
+use crate::traits::Topology;
+
 const DEFAULT_DEVICE_NAME: &str = "default";
-const DOUBLE_PERIODS: alsa::pcm::Frames = 2;
 
 pub struct Device {
     pub pcm_name: String,
@@ -13,6 +14,12 @@ impl Device {
             pcm_name,
             dir,
         }
+    }
+}
+
+impl Topology for Device {
+    fn topology(&self) -> crate::CpalResult<crate::config::spec::TopologySpec> {
+        todo!()
     }
 }
 

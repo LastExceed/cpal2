@@ -1,6 +1,13 @@
 use crate::{
-    traits,
     CpalResult,
+    config::{
+        StreamConfig,
+        FlowConfig,
+        DataLayout,
+    },
+    data_cb_type,
+    error_cb_type,
+    traits,
 };
 
 use anyhow::bail;
@@ -31,7 +38,7 @@ impl traits::Duplex for Host {
         let hints = HintIter::new_str(None, "pcm")?;
 
         for hint in hints {
-            let alsa::device_name::Hint { name, desc, direction } = hint;
+            let alsa::device_name::Hint { name, desc: _, direction } = hint;
 
             let Some(pcm_name) = name else {
                 continue;
@@ -58,54 +65,13 @@ impl traits::Duplex for Host {
         Ok(peers)
     }
 
-    
-//     fn create_duplex_stream(
-//         &self,
-//         peer    : Option<Self::Peer>,
-//         topology: crate::config::TopologyConfig,
-//         config  : crate::config::StreamConfig,
-//         data_cb : impl FnMut(&[&[u8]], &mut [&mut [u8]], &crate::CallbackInfo) + Send + 'static,
-//         error_cb: impl FnMut(crate::CpalError) + Send + 'static
-//     ) -> CpalResult<Self::Stream>
-//     {
-//         let Some(device) = peer else {
-//             bail!("ALSA does not support disconnected streams")
-//         };
-
-//         if topology.input.is_none() && topology.output.is_none() {
-//             bail!("ALSA does not support phantom streams")
-//         };
-
-//         // ALSA PCM handles are simplex. A duplex stream is simply two handles opened on the same PCM, linked
-//         let playback = alsa::PCM::new(&device.pcm_name, alsa::Direction::Playback, false)?;
-//         let capture  = alsa::PCM::new(&device.pcm_name, alsa::Direction::Capture,  false)?;
-
-//         // Ensure both handles are configured identically
-//         for pcm in [&playback, &capture] {
-//             let hwp = HwParams::any(pcm)?;
-//             hwp.set_access(alsa::pcm::Access::RWInterleaved)?; // [TODO] allow differentiation once `StreamConfig` gains `access_mode`
-//             hwp.set_channels(topology.channels as u32)?;
-//             hwp.set_rate(config.sample_rate, alsa::ValueOr::Nearest)?;
-//             hwp.set_format(Format::s16())?; // TODO: map from topology.sample_format
-//             hwp.set_period_size_near(config.period_size as alsa::pcm::Frames, alsa::ValueOr::Nearest)?;
-//             pcm.hw_params(&hwp)?;
-//         }
-
-//         // put both handles into PREPARED mode
-//         playback.prepare()?;
-//         capture .prepare()?;
-
-//         // Hand off the handles (tongue twister) to the worker thread which runs the IO
-//         stream::Stream::spawn(playback, capture, topology, config, data_cb, error_cb)
-//     }
-// }
     fn create_duplex_stream(
         &self,
         peer    : Option<Self::Peer>,
         topology: crate::config::TopologyConfig,
         config  : crate::config::StreamConfig,
-        data_cb : impl FnMut(&[&[u8]], &mut [&mut [u8]], &crate::CallbackInfo) + Send + 'static,
-        error_cb: impl FnMut(crate::CpalError) + Send + 'static
+        data_cb :  data_cb_type!(),
+        error_cb: error_cb_type!(),
     ) -> CpalResult<Self::Stream>
     {
         let Some(device) = peer else {
@@ -116,45 +82,62 @@ impl traits::Duplex for Host {
             bail!("ALSA does not support phantom streams")
         };
 
+        if topology.input .is_some_and(|flow_config| flow_config.data_layout() == Some(DataLayout::Planar))
+        || topology.output.is_some_and(|flow_config| flow_config.data_layout() == Some(DataLayout::Planar)) {
+            bail!("The ALSA host currently doesn't support planar buffers")
+        }
+
+        fn configure_handle(handle: &alsa::PCM, flow_config: &FlowConfig, stream_config: &StreamConfig) -> CpalResult<()> {
+            let hwp = alsa::pcm::HwParams::any(handle)?;
+            if let Some(data_layout) = flow_config.data_layout() { // multi-channel stream (on this dir)
+                hwp.set_access(format::alsa_access_from_data_layout(data_layout))?;
+            }
+            hwp.set_channels(flow_config.channel_count().get() as u32)?;
+            
+            if let Some(sample_rate) = stream_config.sample_rate {
+                hwp.set_rate(sample_rate, alsa::ValueOr::Nearest)?;
+            };
+            let Some(alsa_format) = format::alsa_from_sample_format(flow_config.sample_format) else {
+                bail!("Format unsupported on ALSA: {:?}", flow_config.sample_format)
+            };
+            hwp.set_format(alsa_format)?;
+            if let Some(period_size) = stream_config.chunk_size {
+                hwp.set_period_size_near(period_size as alsa::pcm::Frames, alsa::ValueOr::Nearest)?;
+            };
+
+            handle.hw_params(&hwp)?;
+            drop(hwp);
+            Ok(())
+        }
+
         // ALSA PCM handles are simplex. A duplex stream is simply two handles opened on the same PCM, linked
         let playback_handle = if let Some(flow_config) = topology.output {
             let pcm = alsa::PCM::new(&device.pcm_name, alsa::Direction::Playback, false)?;
-            let hwp = alsa::pcm::HwParams::any(&pcm)?;
-            hwp.set_access(alsa::pcm::Access::RWInterleaved)?; // [TODO] allow differentiation once `StreamConfig` gains `access_mode`
-            hwp.set_channels(flow_config.channel_count().get() as u32)?;
-            
-            if let Some(sample_rate) = config.sample_rate {
-                hwp.set_rate(sample_rate, alsa::ValueOr::Nearest)?;
-            };
-            hwp.set_format(format::alsa_from_sample_format(flow_config.sample_format))?;
-            hwp.set_period_size_near(config.period_size as alsa::pcm::Frames, alsa::ValueOr::Nearest)?;
-            pcm.hw_params(&hwp)?;
-
+            configure_handle(&pcm, &flow_config, &config)?;
             Some(pcm)
         } else {
             None
         };
-        let capture_handle  = if topology.input.is_some() {
-            let pcm = alsa::PCM::new(&device.pcm_name, alsa::Direction::Capture,  false)?;
-            let hwp = HwParams::any(pcm)?;
-            hwp.set_access(alsa::pcm::Access::RWInterleaved)?; // [TODO] allow differentiation once `StreamConfig` gains `access_mode`
-            hwp.set_channels(topology.channels as u32)?;
-            hwp.set_rate(config.sample_rate, alsa::ValueOr::Nearest)?;
-            hwp.set_format(Format::s16())?; // TODO: map from topology.sample_format
-            hwp.set_period_size_near(config.period_size as alsa::pcm::Frames, alsa::ValueOr::Nearest)?;
-            pcm.hw_params(&hwp)?;
-
+        // copypaste of above
+        let capture_handle = if let Some(flow_config) = topology.input {
+            let pcm = alsa::PCM::new(&device.pcm_name, alsa::Direction::Capture, false)?;
+            configure_handle(&pcm, &flow_config, &config)?;
             Some(pcm)
         } else {
             None
         };
 
         // put both handles into PREPARED mode
-        playback.prepare()?;
-        capture .prepare()?;
+        if let Some(h) = &capture_handle  { h.prepare()?; };
+        if let Some(h) = &playback_handle { h.prepare()?; };
 
+        // if duplex, ensure they are linked in true-duplex rather than full-duplex
+        if let (Some(capture), Some(playback)) = (&capture_handle, &playback_handle) {
+            capture.link(playback)?;
+        }
+        
         // Hand off the handles (tongue twister) to the worker thread which runs the IO
-        stream::Stream::spawn(playback, capture, topology, config, data_cb, error_cb)
+        stream::Stream::spawn(capture_handle, playback_handle, data_cb, error_cb)
     }
 }
 
