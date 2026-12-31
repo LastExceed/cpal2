@@ -17,6 +17,7 @@ use std::num::NonZeroU16;
 
 const DEFAULT_DEVICE_NAME: &str = "default";
 
+#[derive(Debug)]
 pub struct Device {
     pub pcm_name: String,
     /// None = duplex

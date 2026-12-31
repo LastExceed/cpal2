@@ -95,3 +95,7 @@ required-features = ["alsa"]
 [[example]]
 name = "duplex"
 required-features = ["alsa"]
+
+[[example]]
+name = "enumeration"
+required-features = ["alsa"]
