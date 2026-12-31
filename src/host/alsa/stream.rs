@@ -1,4 +1,5 @@
 use crate::{
+    time::Correlation,
     error_cb_type,
     data_cb_type,
     CpalResult,
@@ -65,7 +66,7 @@ impl Drop for Stream {
 }
 
 impl traits::Stream for Stream {
-    fn now(&mut self) -> crate::CpalResult<crate::StreamInstant> {
+    fn now(&mut self) -> crate::CpalResult<Correlation> {
         todo!()
     }
 }
@@ -147,7 +148,10 @@ fn run(
             data_cb(
                 &inputs[..usize::from(cap.is_some())],
                 &mut outputs[..usize::from(play.is_some())],
-                &crate::CallbackInfo {},
+                &Correlation {
+                    timestamp: crate::time::StreamInstant(0),
+                    position: 0,
+                },
             );
 
             if let Some(p) = play {
