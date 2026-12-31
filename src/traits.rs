@@ -2,7 +2,8 @@ use tap::Pipe;
 
 use crate::config::{FlowConfig, StreamConfig, TopologyConfig};
 use crate::config::spec::{FlowSpec, TopologySpec};
-use crate::{CallbackInfo, CpalError, CpalResult, StreamInstant};
+use crate::time::Correlation;
+use crate::{CpalError, CpalResult};
 
 pub trait Host: Sized {
     type Stream: Stream;
@@ -23,7 +24,7 @@ pub trait Simplex: Host {
         peer    : Option<Self::Source>,
         flow    : Option<FlowConfig>,
         config  : StreamConfig,
-        data_cb : impl FnMut(&[&[u8]], &CallbackInfo) + Send + 'static,
+        data_cb : impl FnMut(&[&[u8]], &Correlation) + Send + 'static,
         error_cb: impl FnMut(CpalError) + Send + 'static
     ) -> CpalResult<Self::Stream>;
     
@@ -32,7 +33,7 @@ pub trait Simplex: Host {
         peer    : Option<Self::Sink>,
         flow    : Option<FlowConfig>,
         config  : StreamConfig,
-        data_cb : impl FnMut(&mut [&mut [u8]], &CallbackInfo) + Send + 'static,
+        data_cb : impl FnMut(&mut [&mut [u8]], &Correlation) + Send + 'static,
         error_cb: impl FnMut(CpalError) + Send + 'static
     ) -> CpalResult<Self::Stream>;
 }
@@ -42,8 +43,8 @@ pub trait Loopback: Simplex {
         &self,
         peer    : Self::Sink, // NOT optional
         flow    : Option<FlowConfig>,
-        config : StreamConfig,
-        data_cb : impl FnMut(&[&[u8]], &CallbackInfo) + Send + 'static,
+        config  : StreamConfig,
+        data_cb : impl FnMut(&[&[u8]], &Correlation) + Send + 'static,
         error_cb: impl FnMut(CpalError) + Send + 'static
     ) -> CpalResult<Self::Stream>;
 }
@@ -58,7 +59,7 @@ pub trait Duplex: Host {
         peer    : Option<Self::Peer>,
         topology: TopologyConfig,
         config  : StreamConfig,
-        data_cb : impl FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
+        data_cb : impl FnMut(&[&[u8]], &mut [&mut [u8]], &Correlation) + Send + 'static,
         error_cb: impl FnMut(CpalError) + Send + 'static
     ) -> CpalResult<Self::Stream>;
 }
@@ -80,7 +81,7 @@ impl<Host: Duplex> Simplex for Host {
         peer       : Option<Self::Source>,
         flow       : Option<FlowConfig>,
         config     : StreamConfig,
-        mut data_cb: impl FnMut(&[&[u8]], &CallbackInfo) + Send + 'static,
+        mut data_cb: impl FnMut(&[&[u8]], &Correlation) + Send + 'static,
         error_cb   : impl FnMut(CpalError) + Send + 'static
     ) -> CpalResult<Self::Stream> {
         self.create_duplex_stream(
@@ -97,7 +98,7 @@ impl<Host: Duplex> Simplex for Host {
         peer       : Option<Self::Sink>,
         flow       : Option<FlowConfig>,
         config     : StreamConfig,
-        mut data_cb: impl FnMut(&mut [&mut [u8]], &CallbackInfo) + Send + 'static,
+        mut data_cb: impl FnMut(&mut [&mut [u8]], &Correlation) + Send + 'static,
         error_cb   : impl FnMut(CpalError) + Send + 'static
     ) -> CpalResult<Self::Stream> {
         self.create_duplex_stream(
@@ -139,7 +140,7 @@ impl<Peer: Topology, const INPUT: bool> Flow<INPUT> for Peer {
 } 
 
 pub trait Stream {
-    fn now(&mut self) -> CpalResult<StreamInstant>;
+    fn now(&mut self) -> CpalResult<Correlation>;
 }
 
 pub trait Pause: Stream {

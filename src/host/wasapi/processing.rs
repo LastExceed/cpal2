@@ -1,6 +1,7 @@
 pub mod scratch_buffer;
 
 use super::utils::*;
+use crate::time::{Correlation, StreamInstant};
 use crate::*;
 use std::fmt::Debug;
 use std::mem::MaybeUninit;
@@ -76,7 +77,7 @@ pub fn capture(
     _audio_client : &AudioClient, // only here to match the function signature of [`output`]
     capture_client: &AudioCaptureClient,
     scratch       : &mut ScratchBuffer,
-    data_callback : &mut (impl FnMut(&[&[u8]], &CallbackInfo) + Send + 'static)
+    data_callback : &mut (impl FnMut(&[&[u8]], &Correlation) + Send + 'static)
 ) -> Result<(), WasapiRsError> {
     let (frame_count, buffer_info) = capture_client.read_from_device(scratch.full())?;
     let packet = scratch.n_frames(frame_count as _);
@@ -84,8 +85,13 @@ pub fn capture(
     if buffer_info.flags.silent {
         packet.fill(0); // all sample formats that WASAPI supports use zero for silence
     }
+    
+    let time = Correlation {
+        position : buffer_info.index as _,
+        timestamp: StreamInstant::from_hns(buffer_info.timestamp),
+    };
 
-    data_callback(&[packet], &todo2("cbi"));
+    data_callback(&[packet], &time);
 
     Ok(())
 }
@@ -94,19 +100,24 @@ pub fn render(
     audio_client : &AudioClient,
     render_client: &AudioRenderClient,
     scratch      : &mut ScratchBuffer,
-    data_callback: &mut (impl FnMut(&mut [&mut [u8]], &CallbackInfo) + Send + 'static)
+    data_callback: &mut (impl FnMut(&mut [&mut [u8]], &Correlation) + Send + 'static)
 ) -> Result<(), WasapiRsError> {
     let frame_count  = audio_client.get_available_space_in_frames()?;
     let data = scratch.n_frames(frame_count as _);
 
-    data_callback(&mut [data], &todo2("cbi"));
+    let time = Correlation {
+        position : todo2("dunno where to get this, IAudioClock is not rt safe"),
+        timestamp: StreamInstant::from_hns(now_hns())
+    };
+    
+    data_callback(&mut [data], &time);
 
     render_client.write_to_device(data, None)
 }
 
-fn _now_hns() -> u64 {
+fn now_hns() -> u64 {
     let mut count = MaybeUninit::uninit();
-    let mut freq = MaybeUninit::uninit();
+    let mut freq  = MaybeUninit::uninit();
 
     let hns = unsafe {
         QueryPerformanceCounter (count.as_mut_ptr()).unwrap(); // infallible since Windows XP

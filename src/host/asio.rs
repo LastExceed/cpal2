@@ -8,13 +8,14 @@ use std::sync::Arc;
 use anyhow::anyhow;
 use azo::driver::Metadata;
 use azo::dto::ChannelId;
-use tap::{Pipe, TryConv};
+use tap::{Conv, Pipe, TryConv};
 
 use crate::config::DataLayout::Planar;
 use crate::config::{StreamConfig, TopologyConfig};
 use crate::config::spec::{FlowSpec, MultiChannelSpec, TopologySpec};
 use crate::sample::Format;
-use crate::{CpalResult, StreamInstant, data_cb_type, error_cb_type, todo2, traits};
+use crate::time::Correlation;
+use crate::{CpalResult, data_cb_type, error_cb_type, todo2, traits};
 
 use self::driver::FriendlyHandle;
 use self::driver::callbacks::{Slices, Callbacks};
@@ -147,10 +148,10 @@ pub struct Stream {
 }
 
 impl traits::Stream for Stream {
-	fn now(&mut self) -> CpalResult<StreamInstant> {
+	fn now(&mut self) -> CpalResult<Correlation> {
 		self.driver
 			.sample_position()?
-			.pipe(|_| todo2::<StreamInstant>(""))
+			.conv::<Correlation>()
 			.pipe(Ok)
 	}
 }

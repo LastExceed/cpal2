@@ -4,7 +4,8 @@ use std::range::RangeInclusive;
 use bytemuck::Pod;
 use extend::ext;
 
-use crate::{CallbackInfo, CpalError, CpalResult, traits};
+use crate::time::Correlation;
+use crate::{CpalError, CpalResult, traits};
 use crate::config::*;
 use crate::sample::{Format, Pcm};
 
@@ -14,7 +15,7 @@ pub impl<Host: traits::Simplex> Host {
 		&mut self,
 		peer       : Option<Host::Source>,
         config     : StreamConfig,
-        mut data_cb: impl FnMut(In, &CallbackInfo) + Send + 'static,
+        mut data_cb: impl FnMut(In, &Correlation) + Send + 'static,
         error_cb   : impl FnMut(CpalError) + Send + 'static
 	) -> CpalResult<Host::Stream> {
 		self.create_input_stream(
@@ -30,7 +31,7 @@ pub impl<Host: traits::Simplex> Host {
 		&mut self,
 		peer       : Option<Host::Sink>,
         config     : StreamConfig,
-        mut data_cb: impl FnMut(Out, &CallbackInfo) + Send + 'static,
+        mut data_cb: impl FnMut(Out, &Correlation) + Send + 'static,
         error_cb   : impl FnMut(CpalError) + Send + 'static
 	) -> CpalResult<Host::Stream> {
 		self.create_output_stream(
@@ -49,7 +50,7 @@ pub impl<Loopback: traits::Loopback> Loopback {
 		&mut self,
 		peer       : Option<Loopback::Source>,
         config     : StreamConfig,
-        mut data_cb: impl FnMut(In, &CallbackInfo) + Send + 'static,
+        mut data_cb: impl FnMut(In, &Correlation) + Send + 'static,
         error_cb   : impl FnMut(CpalError) + Send + 'static
 	) -> CpalResult<Loopback::Stream> {
 		self.create_input_stream(
@@ -68,7 +69,7 @@ pub impl <Duplex: traits::Duplex> Duplex {
 		&mut self,
 		peer       : Option<Duplex::Peer>,
         config     : StreamConfig,
-        mut data_cb: impl FnMut(In, Out, &CallbackInfo) + Send + 'static,
+        mut data_cb: impl FnMut(In, Out, &Correlation) + Send + 'static,
         error_cb   : impl FnMut(CpalError) + Send + 'static
 	) -> CpalResult<Duplex::Stream> {
 		self.create_duplex_stream(

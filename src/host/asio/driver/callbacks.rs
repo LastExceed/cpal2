@@ -14,6 +14,7 @@ use std::slice;
 use std::sync::Arc;
 use tap::{Conv, Pipe};
 use crate::config::{FlowConfig, TopologyConfig};
+use crate::time::{Correlation, StreamInstant};
 use crate::*;
 
 /// workaround until `#![feature(type_alias_impl_trait)]` is stabilized
@@ -134,11 +135,11 @@ pub struct Context<DataCb, ErrorCb> {
 
 impl<DataCb, ErrorCb> Context<DataCb, ErrorCb>
 where
-    DataCb : FnMut(&[&[u8]], &mut [&mut [u8]], &CallbackInfo) + Send + 'static,
+    DataCb : FnMut(&[&[u8]], &mut [&mut [u8]], &Correlation) + Send + 'static,
     ErrorCb: FnMut(CpalError) + Send + 'static,
 {
     fn on_cb_buffer_switch(&mut self, buffer_side: i32, direct_process: Bool) {
-        self.buffer_switch_either(direct_process, buffer_side as _, todo2("now"));
+        self.buffer_switch_either(direct_process, buffer_side as _, todo2("time"));
     }
     
     fn on_cb_sample_rate_did_change(&mut self, new_rate: f64) {
@@ -187,14 +188,19 @@ where
     }
     
     fn on_cb_buffer_switch_time_info(&mut self, time_ptr: *mut Time, buffer_side: c_long, direct_process: Bool) -> *mut Time {
-        let Some(_time) = (unsafe { time_ptr.as_ref() })
+        let Some(asio_time) = (unsafe { time_ptr.as_ref() })
         else {
             self.throw(anyhow!("ASIO driver produced invalid time pointer. This is a driver bug"));
             return time_ptr;
         };
+        
+        let time = Correlation {
+            position : asio_time.time_info.sample_position.conv::<i64>() as _,
+            timestamp: asio_time.time_info.system_time    .conv::<i64>().pipe(|nanos| StreamInstant(nanos as _)),
+        };
+        
 
-        // let now = StreamInstant::from_nanos(time.time_info.system_time.conv::<i64>() as _);
-        self.buffer_switch_either(direct_process, buffer_side as _, todo2("now"));
+        self.buffer_switch_either(direct_process, buffer_side as _, &time);
 
         time_ptr
     }
@@ -204,7 +210,7 @@ where
     }
     
     /// Called by either [`BufferSwitch`] or [`BufferSwitchTimeInfo`]
-    fn buffer_switch_either(&mut self, direct_process: Bool, side: usize, _cb_time: StreamInstant) {
+    fn buffer_switch_either(&mut self, direct_process: Bool, side: usize, time: &Correlation) {
         if !direct_process.try_into().unwrap_or(true) { // assume C-style truthiness for compatibility
             self.throw(anyhow!("ASIO driver prohibits processing within the buffer switch callback"));
             return;
@@ -216,7 +222,7 @@ where
             .expect("BUG! buffer switch callback should not be called before buffers are created")
             .get(side);
         
-        (self.data_cb)(input, output, todo2("cbi"));
+        (self.data_cb)(input, output, time);
 
     }
 

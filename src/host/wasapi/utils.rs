@@ -1,6 +1,7 @@
 use crate::config::DataLayout::Planar;
 use crate::config::FlowConfig;
 use crate::sample::{BitSignificance, Format, Pcm};
+use crate::time::StreamInstant;
 use crate::{CpalError, CpalResult, SampleRate};
 use anyhow::bail;
 use audio_thread_priority::{RtPriorityHandle, demote_current_thread_from_real_time, promote_current_thread_to_real_time};
@@ -66,6 +67,12 @@ pub fn create_waveformat(flow_config: Option<FlowConfig>, sample_rate: SampleRat
         None
     )
     .pipe(Ok)
+}
+
+impl StreamInstant {
+    pub fn from_hns(hns: u64) -> Self {
+        Self(hns as u128 * 100)
+    }
 }
 
 pub struct RtPriority(Option<RtPriorityHandle>);
