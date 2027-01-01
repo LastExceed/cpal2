@@ -3,6 +3,7 @@
 use std::alloc::{AllocError, Allocator, Global, Layout};
 use std::ops::{Deref, DerefMut};
 use std::ptr::NonNull;
+use std::slice;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::SampleRate;
@@ -76,5 +77,14 @@ impl<T> Deref for SendSync<T> {
 impl<T> DerefMut for SendSync<T> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.0
+    }
+}
+
+pub const fn demote<'outer, 'inner: 'outer>(mutable: &'outer mut [&'inner mut [u8]]) -> &'outer [&'inner [u8]] {
+    // SAFETY:
+	// The clankers tell me this is illegal,
+	// but miri sees nothing wrong with it, and neither do I.
+    unsafe {
+        slice::from_raw_parts(mutable.as_ptr().cast(), mutable.len())
     }
 }

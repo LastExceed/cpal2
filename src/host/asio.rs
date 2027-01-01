@@ -1,4 +1,4 @@
-mod driver;
+mod callbacks;
 mod utils;
 
 use std::num::NonZeroU16;
@@ -6,8 +6,10 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use anyhow::anyhow;
-use azo::driver::Metadata;
+use azo::driver::{Metadata, Proxy};
 use azo::dto::ChannelId;
+use azo::opinionated::{CallbacksContainer, FriendlyHandle};
+use parking_lot::Mutex;
 use tap::{Conv, Pipe, TryConv};
 
 use crate::config::DataLayout::Planar;
@@ -15,19 +17,18 @@ use crate::config::{StreamConfig, TopologyConfig};
 use crate::config::spec::{FlowSpec, MultiChannelSpec, TopologySpec};
 use crate::sample::Format;
 use crate::time::Correlation;
-use crate::{CpalResult, data_cb_type, error_cb_type, todo2, traits};
+use crate::{CpalResult, data_cb_type, error_cb_type, traits};
 
-use self::driver::FriendlyHandle;
-use self::driver::callbacks::{Slices, Callbacks};
+use self::utils::DriverFactory;
 
 #[derive(Debug)]
-pub struct Host(Arc<driver::Factory>);
+pub struct Host(Arc<DriverFactory>);
 
 impl traits::Host for Host {
 	type Stream = Stream;
 
 	fn new() -> CpalResult<Self> {
-		driver::Factory::new()
+		DriverFactory::new()
     		.pipe(Arc::new)
 			.pipe(Self)
 			.pipe(Ok)
@@ -55,53 +56,48 @@ impl traits::Duplex for Host {
 		peer    : Option<Self::Peer>,
 		topology: TopologyConfig,
 		config  : StreamConfig,
-		data_cb : data_cb_type!(),
+		mut data_cb : data_cb_type!(),
 		error_cb: error_cb_type!()
 	) -> CpalResult<Self::Stream> {
 		let driver = peer
 			.ok_or(anyhow!("ASIO does not support disconnected streams"))?
 			.driver()?;
 		
+		
 		// todo: validate topology
 		
 		if let Some(sample_rate) = config.sample_rate {
-			driver.set_sample_rate(sample_rate)?;
+			driver.set_sample_rate(sample_rate as _)?;
 		}
 
-		let chunk_size =
-			if let Some(requested) = config.chunk_size {
-				requested
-			} else {
-				driver.buffer_size()?.preferred as _
-			};
-		
-		let (callbacks, context) = Callbacks::new(data_cb, error_cb);
-		
-		let (in_, out) = topology.channel_counts();
-		
+		let chunk_size  = if let Some(requested) = config.chunk_size { requested } else { driver.buffer_size()?.preferred as _ };
+		let (in_, out)  = topology.channel_counts();
 		let input_ids   = (0..in_).map(|i| ChannelId { index: i as _, input: true  });
 		let output_ids  = (0..out).map(|i| ChannelId { index: i as _, input: false });
 		let channel_ids = input_ids.chain(output_ids);
-		
-		// SAFETY:
-        // `Callbacks` is pinned, and kept alive until the buffers got disposed.
-        // (see the `Drop` implementation of `Stream`)
-        let buf_ptrs = unsafe { driver.create_buffers(channel_ids, chunk_size as _, callbacks.fn_pointers())? };
+		let error_cb1   = error_cb.pipe(Mutex::new).pipe(Arc::new);
+		let error_cb2   = Arc::clone(&error_cb1);
+		let error_cb3   = Arc::clone(&error_cb1);
+		let container   = driver.prepare(
+			channel_ids,
+			chunk_size as _,
+			move |time, buffers, direct_process| callbacks::buffer_switch(time, buffers, direct_process, in_, &mut data_cb, &mut *error_cb1.lock()),
+			move |selector, value, _msg, _opt  | callbacks::process(selector, value, &mut *error_cb2.lock()),
+			move |_new_rate                    | error_cb3.lock()(anyhow!("sample rate changed"))
+		)?;
 
-		context.lock().set_slices(Slices::new(buf_ptrs, in_, chunk_size, topology));
-		
-		Ok(Stream { driver, _callbacks: callbacks })
+		Ok(Stream { driver, _container: container })
 	}
 }
 
 #[derive(Debug)]
 pub struct Peer {
 	metadata: Metadata,
-	factory: Arc<driver::Factory>,
+	factory: Arc<DriverFactory>,
 }
 
 impl Peer {
-	fn driver(&self) -> CpalResult<Arc<FriendlyHandle>> {
+	fn driver(&self) -> CpalResult<Arc<FriendlyHandle<Proxy>>> {
 		self.factory.get_driver(&self.metadata.clsid)
 	}
 }
@@ -143,8 +139,8 @@ impl traits::Topology for Peer {
 
 #[derive(Debug)]
 pub struct Stream {
-	driver    : Arc<FriendlyHandle>,
-	_callbacks: Pin<Box<Callbacks>>
+	driver    : Arc<FriendlyHandle<Proxy>>,
+	_container: Pin<Box<CallbacksContainer<Proxy>>>
 }
 
 impl traits::Stream for Stream {
@@ -158,16 +154,14 @@ impl traits::Stream for Stream {
 
 impl traits::Pause for Stream {
 	fn start(&mut self) -> CpalResult<()> {
-		self.driver.start()
+		self.driver
+			.start()?
+			.pipe(Ok)
 	}
 
 	fn pause(&mut self) -> CpalResult<()> {
-		self.driver.stop()
-	}
-}
-
-impl Drop for Stream {
-	fn drop(&mut self) {
-		_ = self.driver.dispose_buffers();
+		self.driver
+			.stop()?
+			.pipe(Ok)
 	}
 }

@@ -1,6 +1,15 @@
-use anyhow::{anyhow, bail};
+use std::collections::HashMap;
+use std::ptr::null_mut;
+use std::sync::{Arc, Weak};
+
+use anyhow::bail;
 use azo::driver::Driver;
+use azo::driver::Proxy;
+use azo::Host as AzoHost;
 use azo::dto::SamplePosition;
+use azo::opinionated::FriendlyHandle;
+use azo::windows_core::GUID;
+use parking_lot::Mutex;
 use tap::Pipe;
 
 use crate::time::{Correlation, StreamInstant};
@@ -52,21 +61,43 @@ impl From<SamplePosition> for Correlation {
     }
 }
 
-pub trait Decorate {
-    type OkValue;
-    fn decorate(self, driver: &impl Driver, method_name: &'static str) -> CpalResult<Self::OkValue>;
+/// Keeps track of all created [`Session`]s to prevent creating
+/// multiple instances of the same driver in the same [`AzoHost`]
+#[derive(Debug)]
+pub struct DriverFactory {
+    azo_host: Arc<AzoHost>,
+    cache: Mutex<HashMap<GUID, Weak<FriendlyHandle<Proxy>>>>,
 }
 
-impl<T> Decorate for azo::Result<T> {
-    type OkValue = T;
-    fn decorate(self, driver: &impl Driver, function_name: &'static str) -> CpalResult<Self::OkValue> {
-        let azo_error = match self {
-            Ok(value) => return Ok(value),
-            Err(error) => error,
-        };
+impl DriverFactory {
+    pub fn new() -> Self {
+        Self {
+            azo_host: AzoHost::new(),
+            cache: Mutex::default(),
+        }
+    }
 
-        let last_error = driver.last_error();
+    pub fn get_driver(&self, clsid: &GUID) -> CpalResult<Arc<FriendlyHandle<Proxy>>> {
+        let mut cache = self.cache.lock();
 
-        Err(anyhow!("[ASIO] {function_name}() failed with `{azo_error}` - {last_error:?}"))
+        if let Some(existing) = cache.get(clsid).and_then(Weak::upgrade) {
+            return Ok(existing);
+        }
+
+        let driver = self
+            .azo_host
+            .create_driver(clsid)?;
+        
+        if !driver.init(null_mut()) {
+            bail!("driver failed to initialize");
+        }
+
+        let new = driver
+            .pipe(FriendlyHandle::new)
+            .pipe(Arc::new);
+
+        cache.insert(*clsid, Arc::downgrade(&new));
+
+        Ok(new)
     }
 }

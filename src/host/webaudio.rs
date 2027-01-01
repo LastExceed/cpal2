@@ -93,8 +93,6 @@ impl traits::Duplex for Host {
 		
 		node.set_onaudioprocess(Some(closure.as_ref().unchecked_ref()));
 		
-		
-		
 		Ok(Stream {
 			context: Arc::clone(&self.0),
 			_node: node,
