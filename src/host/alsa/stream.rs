@@ -93,10 +93,9 @@ fn restart(capture: Option<&PCM>, playback: Option<&PCM>) -> alsa::Result<()> {
         p.io_bytes().writei(&silence)?;
     }
     // starting capture also starts linked playback
-    match capture.or(playback) {
-        Some(p) => p.start(),
-        None => Ok(()),
-    }
+    capture
+        .or(playback)
+        .map_or(Ok(()), |p| p.start())
 }
 
 fn run(

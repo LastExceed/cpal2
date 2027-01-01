@@ -45,7 +45,7 @@ fn flow_spec(name: &str, direction: alsa::Direction) -> CpalResult<Option<FlowSp
     // fails on a busy device rather than just hanging (/blocking)
     let pcm = match alsa::PCM::new(name, direction, true) {
         Ok(pcm) => pcm,
-        Err(e) if matches!(e.errno() as i32, libc::ENOENT | libc::ENODEV | libc::ENXIO | libc::EINVAL) => {
+        Err(e) if matches!(e.errno(), libc::ENOENT | libc::ENODEV | libc::ENXIO | libc::EINVAL) => {
             return Ok(None);
         }
         Err(e) => return Err(e.into()),

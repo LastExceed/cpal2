@@ -10,6 +10,7 @@ use crate::{
     traits,
 };
 
+use alsa::{Direction, PCM};
 use anyhow::bail;
 
 use alsa::device_name::HintIter;
@@ -87,8 +88,10 @@ impl traits::Duplex for Host {
             bail!("The ALSA host currently doesn't support planar buffers")
         }
 
-        fn configure_handle(handle: &alsa::PCM, flow_config: &FlowConfig, stream_config: &StreamConfig) -> CpalResult<()> {
-            let hwp = alsa::pcm::HwParams::any(handle)?;
+        fn create_pcm(name: &str, direction: alsa::Direction, flow_config: &FlowConfig, stream_config: &StreamConfig) -> CpalResult<PCM> {
+            let handle = alsa::PCM::new(name, direction, false)?;
+        
+            let hwp = alsa::pcm::HwParams::any(&handle)?;
             if let Some(data_layout) = flow_config.data_layout() { // multi-channel stream (on this dir)
                 hwp.set_access(data_layout.into())?;
             }
@@ -109,21 +112,19 @@ impl traits::Duplex for Host {
                 swp.set_start_threshold(alsa::pcm::Frames::MAX)?; // stops it from auto starting, only an explicit start() can begin it now
                 handle.sw_params(&swp)?;
             }
-            Ok(())
+            Ok(handle)
         }
 
         // ALSA PCM handles are simplex. A duplex stream is simply two handles opened on the same PCM, linked
         let capture_handle = if let Some(flow_config) = topology.input {
-            let pcm = alsa::PCM::new(&device.pcm_name, alsa::Direction::Capture, false)?;
-            configure_handle(&pcm, &flow_config, &config)?;
+            let pcm = create_pcm(&device.pcm_name, Direction::Capture, &flow_config, &config)?;
             Some(pcm)
         } else {
             None
         };
         // copypaste of above
         let playback_handle = if let Some(flow_config) = topology.output {
-            let pcm = alsa::PCM::new(&device.pcm_name, alsa::Direction::Playback, false)?;
-            configure_handle(&pcm, &flow_config, &config)?;
+            let pcm = create_pcm(&device.pcm_name, Direction::Playback, &flow_config, &config)?;
             Some(pcm)
         } else {
             None
