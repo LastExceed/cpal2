@@ -56,7 +56,7 @@ fn flow_spec(name: &str, direction: alsa::Direction) -> CpalResult<Option<FlowSp
         .iter()
         .copied()
         .filter(|&f| {
-            format::alsa_from_sample_format(f).is_ok_and(|a| hwp.test_format(a).is_ok())
+            alsa::pcm::Format::try_from(f).is_ok_and(|a| hwp.test_format(a).is_ok())
         })
         .collect();
 

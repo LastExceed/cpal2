@@ -90,14 +90,14 @@ impl traits::Duplex for Host {
         fn configure_handle(handle: &alsa::PCM, flow_config: &FlowConfig, stream_config: &StreamConfig) -> CpalResult<()> {
             let hwp = alsa::pcm::HwParams::any(handle)?;
             if let Some(data_layout) = flow_config.data_layout() { // multi-channel stream (on this dir)
-                hwp.set_access(format::alsa_access_from_data_layout(data_layout))?;
+                hwp.set_access(data_layout.into())?;
             }
             hwp.set_channels(flow_config.channel_count().get() as u32)?;
             
             if let Some(sample_rate) = stream_config.sample_rate {
                 hwp.set_rate(sample_rate, alsa::ValueOr::Nearest)?;
             };
-            hwp.set_format(format::alsa_from_sample_format(flow_config.sample_format)?)?;
+            hwp.set_format(flow_config.sample_format.try_into()?)?;
             if let Some(period_size) = stream_config.chunk_size {
                 hwp.set_period_size_near(period_size as alsa::pcm::Frames, alsa::ValueOr::Nearest)?;
             };
