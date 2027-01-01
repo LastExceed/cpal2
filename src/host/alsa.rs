@@ -117,15 +117,13 @@ impl traits::Duplex for Host {
 
         // ALSA PCM handles are simplex. A duplex stream is simply two handles opened on the same PCM, linked
         let capture_handle = if let Some(flow_config) = topology.input {
-            let pcm = create_pcm(&device.pcm_name, Direction::Capture, &flow_config, &config)?;
-            Some(pcm)
+            Some(create_pcm(&device.pcm_name, Direction::Capture, &flow_config, &config)?)
         } else {
             None
         };
         // copypaste of above
         let playback_handle = if let Some(flow_config) = topology.output {
-            let pcm = create_pcm(&device.pcm_name, Direction::Playback, &flow_config, &config)?;
-            Some(pcm)
+            Some(create_pcm(&device.pcm_name, Direction::Playback, &flow_config, &config)?)
         } else {
             None
         };
