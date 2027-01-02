@@ -21,6 +21,9 @@ pub mod asio;
 #[cfg(feature = "jack")]
 pub mod jack;
 
+#[cfg(all(windows, feature = "wasapi"))]
+pub mod ks;
+
 #[cfg(all(
     any(
         target_os = "linux",
