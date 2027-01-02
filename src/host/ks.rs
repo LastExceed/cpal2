@@ -1,16 +1,12 @@
-use std::thread::JoinHandle;
-
 use crate::{
 	config::{
 		spec::TopologySpec,
 		StreamConfig,
-		Topology,
+		FlowConfig,
 	},
-	StreamInstant,
 	CpalResult,
 	data_cb_type,
 	error_cb_type,
-	Direction,
 	traits
 };
 
@@ -18,6 +14,7 @@ use winks::{
 	enumerate::{DeviceSearch, DeviceInterfacePath},
 	stream::{LoopingStream, LoopingStreamState},
 	filter::WaveFilterInstance,
+	formats::AudioFormat,
 };
 
 use windows::Win32::{
@@ -41,68 +38,42 @@ use anyhow::bail;
 pub struct Host;
 
 impl traits::Host for Host {
-	type Peer = Peer;
-	type Stream = Stream;
+	type Stream = stream::Stream;
 
 	fn new() -> CpalResult<Self> {
 		Ok(Self {})
 	}
+}
 
-	fn peers(&self, filter: Option<Direction>) -> CpalResult<Vec<Self::Peer>> {
-		if filter == Some(Direction::Duplex) {
-			bail!("KernelStreaming is not duplex capable");
-		}
-
+impl Host {
+	fn peers_for_category(&self, category: windows::core::GUID) -> CpalResult<Vec<Peer>> {
 		let audio_interfaces: Vec<String> = DeviceSearch::new(KSCATEGORY_AUDIO)?
 			.interfaces()
 			.map(|path| path.map(|p| utils::key(&p)))
 			.collect::<Result<_, _>>()?;
 
 		let mut peers = vec![];
-		for (direction, category) in [
-			(Direction::Input, KSCATEGORY_CAPTURE),
-			(Direction::Output, KSCATEGORY_RENDER),
-		] {
-			if filter.is_some_and(|wanted| wanted != direction) {
-				continue;
-			}
-			for path in DeviceSearch::new(category)?.interfaces() {
-				let path = path?;
-				if audio_interfaces.contains(&utils::key(&path)) {
-					peers.push(Peer { path, filter: None });
-				}
+		for path in DeviceSearch::new(category)?.interfaces() {
+			let path = path?;
+			if audio_interfaces.contains(&utils::key(&path)) {
+				peers.push(Peer { path, filter: None });
 			}
 		}
-
 		Ok(peers)
 	}
 
-	fn default_peer(&self, _direction: Direction) -> CpalResult<Self::Peer> {
-		bail!("WDM-KS has no sense of 'default' peers")
-	}
-
-	fn create_stream_raw(
+	fn create_simplex_stream(
 		&self,
-		peer    : Option<Self::Peer>,
-		topology: Topology,
-		config  : StreamConfig,
-		data_cb :  data_cb_type!,
-		error_cb: error_cb_type!,
-	) -> CpalResult<Self::Stream> {
+		peer: Option<Peer>,
+		flow_config: Option<FlowConfig>,
+		stream_config: StreamConfig,
+		data_cb :  data_cb_type!(),
+		error_cb: error_cb_type!(),
+		capture: bool,
+	) -> CpalResult<stream::Stream>{
 		let Some(peer) = peer else {
 			bail!("KernelStreaming does not support disconnected streams")
 		};
-
-		if topology.input.is_some() && topology.output.is_some() {
-			bail!("KernelStreaming does not support duplex streams")
-		}
-
-		if topology.input.is_none() && topology.output.is_none() {
-			bail!("Invalid Topology: Atleast input or output must exist")
-		}
-
-		let capture = topology.input.is_some();
-		let simplex_flow_config = topology.input.unwrap_or(topology.output.unwrap()); // This is infallible as both being `None` is guared against above
 
 		let filter = WaveFilterInstance::open(&peer.path)?;
 		let Some(pin_id) = utils::find_dir_pin(&filter, capture)? else {
@@ -110,7 +81,30 @@ impl traits::Host for Host {
 		};
 
 		let desired_access = if capture { GENERIC_READ } else { GENERIC_WRITE};
-		let (wave_format, buffer_size) = utils::config_to_aformat(config, simplex_flow_config)?;
+		let (wave_format, buffer_size) = {
+			if let Some(flow_conf) = flow_config {
+				utils::config_to_aformat(stream_config, flow_conf)?
+			} else {
+				let mut wave_fmt = match filter.get_pin_default_format(pin_id) {
+					Ok(audio_format) => audio_format,
+					Err(_) => filter.negotiate_format_wildcard(pin_id)?,
+				};
+
+				// [TODO]: add `set_sample_rate` to winks
+				if let Some(sr) = stream_config.sample_rate {
+					match &mut wave_fmt {
+						AudioFormat::Ex        (wfx        ) => wfx.sample_rate = sr,
+						AudioFormat::Extensible(wfe) => wfe.sample_rate = sr,
+					}
+				}
+
+				let buffer_size = stream_config.chunk_size.unwrap_or(512) as u32
+					* 2
+					* wave_fmt.block_align() as u32;
+
+				(wave_fmt, buffer_size)
+			}
+		};
 
 		let pin_instance = filter.open_pin(pin_id, KSINTERFACE_STANDARD_LOOPED_STREAMING, desired_access, &wave_format)?;
 
@@ -126,13 +120,64 @@ impl traits::Host for Host {
 		let worker = match std::thread::Builder::new()
 			.name("cpal_ks".to_string())
 			.spawn(move || {
-				stream::worker_loop(stream, data_cb, error_cb);
+				stream::worker_loop(stream, data_cb, error_cb, capture);
 			}) {
 				Ok(t) => t,
 				Err(e) => bail!("Failed to create KS worker thread: {e}")
 			};
 
-		Ok(Stream { worker })
+		Ok(stream::Stream { worker, control: stream::Control::default() })
+	}
+}
+
+impl traits::Simplex for Host {
+	type Source = Peer;
+	type Sink = Peer;
+
+	fn sources(&self) -> CpalResult<Vec<Self::Source>> {
+		self.peers_for_category(KSCATEGORY_CAPTURE)
+	}
+
+	fn sinks(&self) -> CpalResult<Vec<Self::Source>> {
+		self.peers_for_category(KSCATEGORY_RENDER)
+	}
+
+	fn create_input_stream(
+		&self,
+		peer    : Option<Self::Source>,
+		flow    : Option<crate::config::FlowConfig>,
+		config  : StreamConfig,
+		data_cb :  data_cb_type!(),
+		error_cb: error_cb_type!(),
+	) -> CpalResult<Self::Stream>
+	{
+		self.create_simplex_stream(
+			peer,
+			flow,
+			config,
+			data_cb,
+			error_cb,
+			true,
+		)
+	}
+
+	fn create_output_stream(
+		&self,
+		peer    : Option<Self::Sink>,
+		flow    : Option<crate::config::FlowConfig>,
+		config  : StreamConfig,
+		data_cb :  data_cb_type!(),
+		error_cb: error_cb_type!(),
+	) -> CpalResult<Self::Stream>
+	{
+		self.create_simplex_stream(
+			peer,
+			flow,
+			config,
+			data_cb,
+			error_cb,
+			false,
+		)
 	}
 }
 
@@ -141,7 +186,7 @@ pub struct Peer {
 	filter: Option<WaveFilterInstance>,
 }
 
-impl traits::Peer for Peer {
+impl traits::Topology for Peer {
 	fn topology(&self) -> CpalResult<TopologySpec> {
 		// some filters (e.g., usb (global) support input and output (are capture and render). this is not true duplex though
 		let wave_filter = WaveFilterInstance::open(&self.path)?;
@@ -150,26 +195,6 @@ impl traits::Peer for Peer {
 		if input_pins.is_empty() && output_pins.is_empty() {
 			return Ok(TopologySpec { input: None, output: None });
 		}
-		todo!()
-	}
-}
-
-pub struct Stream {
-	worker: JoinHandle<()>,
-}
-
-impl traits::Stream for Stream {
-	fn now(&mut self) -> CpalResult<StreamInstant> {
-		todo!()
-	}
-}
-
-impl traits::Pause for Stream {
-	fn start(&mut self) -> CpalResult<()> {
-		todo!()
-	}
-
-	fn pause(&mut self) -> CpalResult<()> {
 		todo!()
 	}
 }
